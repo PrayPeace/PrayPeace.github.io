@@ -689,7 +689,8 @@ function checkView(){
 }
 
 // TRPG 아카이브 연결: 방 마스터 도구에 붙여 넣을 코드(웹 앱 주소#열쇠)를 만든다. 새로 만들면 예전 코드는 못 씀
-const trpgLinkCard=()=>`<section class="card" style="margin:14px 0;padding:14px"><h4 style="margin:0 0 6px">📚 TRPG 아카이브 연결</h4><p class="locked" style="margin:0 0 8px">TRPG 아카이브 방의 마스터 도구 → "서고 연결"에 붙여 넣을 코드예요. 연결된 방에서 세션 기록을 만들면 세션 로그에 한 줄이 생기고, 결말은 비공개로 남고, AI가 고른 명대사는 추억관(로그인한 사람만)에 걸려요. 새로 만들면 예전 코드는 더 못 써요.</p><button data-trpglink>연결 코드 새로 만들기</button> <input id="trpgCode" readonly style="width:min(100%,420px)" placeholder="여기에 코드가 나와요"> <span id="trpgOut" class="locked"></span></section>`;
+const trpgLinkCard=()=>`<section class="card" style="margin:14px 0;padding:14px"><h4 style="margin:0 0 6px">📚 TRPG 아카이브 연결</h4><p class="locked" style="margin:0 0 8px">TRPG 아카이브 방의 마스터 도구 → "서고 연결"에 붙여 넣을 코드예요. 연결된 방에서 세션 기록을 만들면 세션 로그에 한 줄이 생기고, 결말은 비공개로 남고, AI가 고른 명대사는 추억관(로그인한 사람만)에 걸려요. 아래가 지금 쓰는 코드라 방마다 그대로 붙여 넣으면 돼요. "새로 만들기"를 누르면 예전 코드로 연결한 방은 모두 끊기니, 코드가 새어 나갔을 때만 눌러요.</p><input id="trpgCode" readonly style="width:min(100%,420px)" placeholder="지금 코드를 불러오는 중…"> <button data-trpgcopy>코드 복사</button> <button data-trpglink>새로 만들기</button> <span id="trpgOut" class="locked"></span></section>`;
+function loadTrpgKey(){const el=$('#trpgCode');if(!el)return;api('trpg_key').then(j=>{if(!j.ok)throw 0;el.value=j.key?LOG_URL+'#'+j.key:'';el.placeholder=j.key?'':'아직 만든 코드가 없어요. 새로 만들기를 눌러 주세요';if(!j.key)$('#trpgOut').textContent=''}).catch(()=>{el.placeholder='코드를 불러오지 못했어요. 다시 로그인해 주세요'})}
 // ---------- PLAYER: 플레이어 서고 (대장 프레이피스의 플레이 특징). 공개 데이터와 캐릭터 서고에서 셈만 한다. 지어낸 글은 넣지 않는다.
 const normGender=g=>/^(남|男|m)/i.test(g||'')?'남':/^(여|女|f)/i.test(g||'')?'여':'';
 const normNation=n=>{n=String(n||'').split(/[\/(]/)[0].trim();return /^(한국|대한민국|서울|조선)/.test(n)?'한국':n};
@@ -918,6 +919,7 @@ function render(){
   if(h==='characters') renderCharList();
   if(h==='scenarios') renderScenList();
   if(base==='inbox'&&isAdmin()) renderInbox();
+  if(base==='check'&&isAdmin()) loadTrpgKey();
   const t={'':'프레이피스 서고',sessions:'세션 기록',characters:'캐릭터 서고',scenarios:'시나리오 서고',memory:'추억관',player:'플레이어 서고',journey:'발자취',inbox:'작업함',check:'점검'}[base];
   document.title=(t||(byId[h]?.title||scen[h]?.title||chars[h]?.['이름']||'프레이피스 서고'))+' · THE PRAYPEACE ARCHIVES';
 }
@@ -940,7 +942,8 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button,[data-lbopen]'); if(!t) return;
   const d=t.dataset;
   if(d.hideNotice!==undefined){$('#notice').hidden=true;store.set('pa-notice-off',true)}
-  else if(d.trpglink!==undefined){t.disabled=true;$('#trpgOut').textContent='만드는 중…';api('trpg_link').then(j=>{if(!j.ok)throw 0;const c=LOG_URL+'#'+j.key;$('#trpgCode').value=c;$('#trpgCode').select();try{navigator.clipboard.writeText(c);$('#trpgOut').textContent='✔ 복사했어요. 방 마스터 도구에 붙여 넣어 주세요'}catch{$('#trpgOut').textContent='✔ 위 코드를 복사해 주세요'}}).catch(()=>{$('#trpgOut').textContent='만들지 못했어요. 다시 로그인해 주세요'}).finally(()=>{t.disabled=false})}
+  else if(d.trpgcopy!==undefined){const c=$('#trpgCode').value;if(!c){$('#trpgOut').textContent='복사할 코드가 아직 없어요';return}$('#trpgCode').select();try{navigator.clipboard.writeText(c);$('#trpgOut').textContent='✔ 복사했어요. 방 마스터 도구 → 서고 연결에 붙여 넣어 주세요'}catch{$('#trpgOut').textContent='✔ 위 코드를 복사해 주세요'}}
+  else if(d.trpglink!==undefined){if(!confirm('새 코드를 만들면 지금 코드로 연결한 방은 모두 끊겨요. 만들까요?'))return;t.disabled=true;$('#trpgOut').textContent='만드는 중…';api('trpg_link').then(j=>{if(!j.ok)throw 0;const c=LOG_URL+'#'+j.key;$('#trpgCode').value=c;$('#trpgCode').select();try{navigator.clipboard.writeText(c);$('#trpgOut').textContent='✔ 복사했어요. 방 마스터 도구에 붙여 넣어 주세요'}catch{$('#trpgOut').textContent='✔ 위 코드를 복사해 주세요'}}).catch(()=>{$('#trpgOut').textContent='만들지 못했어요. 다시 로그인해 주세요'}).finally(()=>{t.disabled=false})}
   else if(d.sqreset!==undefined){SQ={...SQ0,sort:SQ.sort,group:SQ.group};saveSQ();render()}
   else if(d.sqgroup!==undefined){SQ.group=!SQ.group;SQ.page=1;saveSQ();t.setAttribute('aria-pressed',SQ.group);renderSessionList()}
   else if(d.pg){SQ.page=+d.pg;saveSQ();renderSessionList();$('#slist').scrollIntoView({block:'start'});window.scrollBy(0,-90)}
