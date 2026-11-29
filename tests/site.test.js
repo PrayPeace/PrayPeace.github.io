@@ -35,6 +35,7 @@ function webapp(route){
   if(role!=='admin')return j({ok:false,error:'role'});
   if(q.op==='pa_get')return j({ok:true,rv:WA.rv,priv:{sessions:{'s-130':{summary:{text:'초안 요약 시험',status:'draft',by:'AI'},ending:{text:'비공개 결말 시험',status:'draft',vis:'비공개'},notes:'관리 메모 시험'}},playthroughs:{},memories:{'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험',friends:true},'m-003':{sessionId:'s-130',kind:'quote',who:'세켈 콜트레인',text:'대사 후보 시험',friends:false}}}});
   if(q.op==='pa_set'){WA.rv=q.rv;return j({ok:true})}
+  if(q.op==='trpg_key')return j(role==='admin'?{ok:true,key:'KEYNOW123'}:{ok:false,error:'role'});
   if(q.op==='pickset'){WA.picks=q.ids;return j({ok:true,picks:q.ids})}
   if(q.op==='coverset'){WA.cover[q.id]=q.src;return j({ok:true,cover:WA.cover})}
   if(q.op==='favset'||q.op==='logout')return j({ok:true});
@@ -146,6 +147,7 @@ function webapp(route){
   await go('sc-yeolgae'); await p.check('[data-scmark="wish"]'); await p.waitForTimeout(900); ok('관리자: 하고 싶음 저장',WA.rv['sc:sc-yeolgae']&&WA.rv['sc:sc-yeolgae'].wish===true);
   await p.fill('#scmemo','개변 시험'); await p.click('[data-scmemo]'); await p.selectOption('[data-rate="pt-yeolgae-1"][data-k="work"]','3'); await p.waitForTimeout(900);
   ok('관리자: 개변 메모·평점 저장',WA.rv['sc:sc-yeolgae'].memo==='개변 시험'&&WA.rv['rate:pt-yeolgae-1'].work===3);
+  await go('check'); await p.waitForTimeout(300); {const v=await p.inputValue('#trpgCode'); ok('점검: 지금 쓰는 연결 코드가 바로 보임',v.endsWith('#KEYNOW123'))}
   await go('coc-044'); await p.click('[data-pick="coc-044"]'); await p.waitForTimeout(300); ok('관리자: 첫 화면 추천 저장',WA.picks.includes('coc-044'));
   await p.click('.cd img.portrait'); await p.waitForTimeout(150); await p.click('[data-lb="1"]'); await p.click('#lbCover'); await p.waitForTimeout(300); ok('관리자: 대표 그림 저장',!!WA.cover['coc-044']); await p.keyboard.press('Escape');
   await go(''); ok('추천이 처음 화면에',(await p.textContent('.picks')).includes('서고지기의 추천'));
