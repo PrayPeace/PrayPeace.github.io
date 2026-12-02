@@ -42,7 +42,10 @@ function makeEnv(opts = {}) {
       deleteProperty: k => { delete props[k]; }
     }) },
     CacheService: { getScriptCache: () => ({
-      get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = String(v); },
+      get: k => (k in cache ? cache[k] : null),
+      put: (k, v) => { if (Buffer.byteLength(String(v)) > 102400) throw new Error('캐시 한 칸 100KB 넘음: ' + k); cache[k] = String(v); },
+      putAll: o => { Object.keys(o).forEach(k => { if (Buffer.byteLength(String(o[k])) > 102400) throw new Error('캐시 한 칸 100KB 넘음: ' + k); }); Object.keys(o).forEach(k => { cache[k] = String(o[k]); }); },
+      getAll: ks => { const r = {}; ks.forEach(k => { if (k in cache) r[k] = cache[k]; }); return r; },
       remove: k => { delete cache[k]; }, removeAll: ks => ks.forEach(k => delete cache[k])
     }) },
     LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
@@ -63,8 +66,11 @@ function makeEnv(opts = {}) {
         getBlob: () => ({ getDataAsString: () => JSON.stringify(opts.privFile) }), setTrashed(v) { if (v) drive.trashed.push(this.name); this.trashed = v; },
         makeCopy(n, folder) { const f = fileObj(n, now); folder.files.push(f); return f; } });
       const folderObj = name => { const fo = { name, files: [], getFiles: () => iter(fo.files.filter(f => !f.trashed)), createFile: (n, body) => { const f = fileObj(n, now); f.body = body; fo.files.push(f); return f; } }; drive.folders.push(fo); return fo; };
-      return { drive, getFilesByName: () => iter(opts.privFile ? [fileObj('praypeace-archives-private.json', 0)] : []),
-        getFoldersByName: n => iter(drive.folders.filter(f => f.name === n)), createFolder: n => folderObj(n), getFileById: id => fileObj('file:' + id, 0) };
+      drive.reads = 0;
+      const priv = () => { const f = fileObj('praypeace-archives-private.json', 0); const g = f.getBlob; f.getBlob = () => { drive.reads++; return g(); }; return f; };
+      return { drive, getFilesByName: () => iter(opts.privFile ? [priv()] : []),
+        getFoldersByName: n => iter(drive.folders.filter(f => f.name === n)), createFolder: n => folderObj(n),
+        getFileById: id => { if (opts.privFile && id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') { drive.byId = (drive.byId || 0) + 1; return priv(); } if (id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') throw new Error('파일 없음'); return fileObj('file:' + id, 0); } };
     })(),
     Logger: { log: () => {} },
     Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } },
@@ -249,6 +255,24 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   const live = fo.files.filter(f => !f.trashed);
   ok('종류마다 최근 8개만 남기고 오래된 것은 휴지통으로', live.length === 24 && env.DriveApp.drive.trashed.length === 6, live.length + ' / 휴지통 ' + env.DriveApp.drive.trashed.length);
   ok('지금 백업하기(메뉴)는 기다리지 않고 바로', env.weeklyBackup_(true).ok && fo.files.filter(f => !f.trashed).length === 24);
+}
+
+// ── 8. 빠르게: 큰 비공개 원본도 캐시에 나눠 담고, 방문객 답은 5분 담아 둠 ──
+{
+  const big = { sessions: {}, memories: {} };
+  for (let i = 0; i < 400; i++) big.sessions['s-' + i] = { ending: { text: '긴 결말 이야기 '.repeat(40), status: 'draft', vis: '비공개' } };
+  const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN, LOG_PASSWORD: FRIEND }, privFile: big });
+  const a = login(env, ADMIN).token;
+  post(env, { op: 'pa_set', token: a, rv: { 'end:s-1': { st: 'ok', vis: '공개' } } });
+  const r0 = env.DriveApp.drive.reads, p1 = get(env, 'pa_pub'), r1 = env.DriveApp.drive.reads;
+  get(env, 'pa_pub'); post(env, { op: 'pa_view', token: login(env, FRIEND).token }); post(env, { op: 'pa_get', token: a });
+  const r2 = env.DriveApp.drive.reads;
+  ok('비공개 원본은 파일 ID로 바로 엶 (이름으로 드라이브를 뒤지지 않음)', env.DriveApp.drive.byId >= 1);
+  ok('큰 비공개 원본(100KB 넘음)도 캐시에 나눠 담아, 다음 요청부터 드라이브를 다시 안 읽음', p1.end['s-1'] && r1 - r0 === 1 && r2 === r1, { r0, r1, r2, size: JSON.stringify(big).length });
+  const before = JSON.stringify(get(env, 'pa_pub').end);
+  post(env, { op: 'pa_set', token: a, rv: { 'end:s-1': { st: 'ok', vis: '공개' }, 'end:s-2': { st: 'ok', vis: '공개' } } });
+  const after = get(env, 'pa_pub').end;
+  ok('작업함을 저장하면 방문객 답 캐시를 비워서 바로 반영', !JSON.parse(before)['s-2'] && after['s-2'], { before: Object.keys(JSON.parse(before)).length, after: Object.keys(after).length });
 }
 
 console.log(`\n합계: PASS ${pass} / FAIL ${fail}`);
