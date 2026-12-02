@@ -519,6 +519,39 @@ function myPc_(top, tabs, ME) {
 }
 
 function rowFor_(h, o) { return h.map(k => (o[k] === undefined ? '' : o[k])); }
+// 세션 통산 번호: 세션로그 '번호' 칸의 가장 큰 숫자 + 1 (12-02: TRPG Archive에서 온 세션도 옛 기록에 이어 번호를 받음)
+function nextNo_(v, ni) { let m = 0; for (let r = 1; r < v.length; r++) { const n = String(v[r][ni]).trim(); if (/^\d+$/.test(n)) m = Math.max(m, +n); } return m + 1; }
+function trpgPart_(room, sess) { room = String(room || '').trim(); sess = String(sess || '').trim(); return sess ? (room ? room + ' ' : '') + sess + '회차' : ''; }
+// 세션로그 머리글에 '회차' 칸이 없으면 '파일' 칸 앞에… 끼우면 대장이 쓰던 칸이 밀리므로, 맨 끝에 붙인다
+function logHeads_(sh) {
+  const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  if (h.indexOf('회차') < 0) { h.push('회차'); sh.getRange(1, h.length).setValue('회차'); }
+  return h;
+}
+// 예전에 번호 없이 들어온 방 세션(파일 칸 TRPG:…)에 통산 번호·회차를 채움 (날짜 → 방 → 회차 순). 서고가 TRPG 목록을 읽을 때 한 번 돌고, 채울 게 없으면 바로 끝
+function trpgNumberAll_() {
+  const ss = SpreadsheetApp.openById(LOG_ID), sh = ss.getSheetByName('세션로그'), t = ss.getSheetByName('아카이브기록');
+  if (!sh) return 0;
+  let v = sh.getDataRange().getValues(); const h0 = v[0].map(String), fi0 = h0.indexOf('파일'), ni0 = h0.indexOf('번호');
+  if (fi0 < 0 || ni0 < 0 || !v.slice(1).some(r => /^TRPG:/.test(String(r[fi0])) && !/^\d+$/.test(String(r[ni0]).trim()))) return 0;
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const h = logHeads_(sh); v = sh.getDataRange().getValues();
+    const fi = h.indexOf('파일'), ni = h.indexOf('번호'), ci = h.indexOf('회차'), di = h.indexOf('날짜');
+    const info = {}; if (t) t.getDataRange().getValues().slice(1).forEach(r => { info[String(r[0])] = { room: String(r[2] || ''), sess: String(r[3] || '') }; });
+    const todo = [];
+    for (let r = 1; r < v.length; r++) { const f = String(v[r][fi]); if (/^TRPG:/.test(f) && !/^\d+$/.test(String(v[r][ni]).trim())) todo.push(r); }
+    const key = r => { const id = String(v[r][fi]).slice(5), x = info[id] || {}; return [String(v[r][di] || '').slice(0, 10), id.split('#')[0], ('00000' + (x.sess || id.split('#')[1])).slice(-5)].join('|'); };
+    todo.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    todo.forEach(r => {
+      v[r][ni] = nextNo_(v, ni);
+      const id = String(v[r][fi]).slice(5), x = info[id] || {};
+      if (ci >= 0 && !String(v[r][ci] || '').trim()) v[r][ci] = trpgPart_(x.room, x.sess || id.split('#')[1]);
+      sh.getRange(r + 1, 1, 1, h.length).setValues([v[r].concat(Array(Math.max(0, h.length - v[r].length)).fill('')).slice(0, h.length)]);
+    });
+    return todo.length;
+  } finally { lock.releaseLock(); }
+}
 
 /* ---------- 5. TRPG 아카이브에서 바로 받기 ----------
  * 방에서 세션 기록(내 스타일)을 만들면 방 서버가 op:'trpg_in'으로 보냄 (열쇠 = 작업함 점검 화면에서 만든 연결 코드).
@@ -546,17 +579,22 @@ function trpgIn_(q) {
   const file = 'TRPG:' + id;
   // 1) 세션로그 한 줄
   const sh = SpreadsheetApp.openById(LOG_ID).getSheetByName('세션로그');
-  const v = sh.getDataRange().getValues(), h = v[0], fi = h.indexOf('파일');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);   // 통산 번호가 겹치지 않게
+  let at = -1;
+  try {
+  const h = logHeads_(sh), v = sh.getDataRange().getValues(), fi = h.indexOf('파일'), ni = h.indexOf('번호');
   const row = {
     시나리오: title, 룰: ruleOf_(title + ' ' + str(q.rule, 40)), KP: str(q.kp, 40), PL: pl.join(','), 대장PC: str(q.myPc, 60),
-    날짜: date, 파일: file, 머리말: ('TRPG Archive · ' + str(q.room, 40) + ' 세션 ' + str(q.sess, 5) + ' · ' + str(q.one, 200)).slice(0, 400)
+    날짜: date, 파일: file, 회차: trpgPart_(q.room, q.sess), 머리말: ('TRPG Archive · ' + str(q.room, 40) + ' 세션 ' + str(q.sess, 5) + ' · ' + str(q.one, 200)).slice(0, 400)
   };
-  let at = -1; for (let r = 1; r < v.length; r++) if (String(v[r][fi]) === file) { at = r; break; }
-  if (at > 0) {   // 고치기: 비어 있지 않은 값만 덮고, 대장이 손댄 번호·링크·영상 칸은 그대로
+  for (let r = 1; r < v.length; r++) if (String(v[r][fi]) === file) { at = r; break; }
+  if (at > 0) {   // 고치기: 비어 있지 않은 값만 덮고, 대장이 손댄 번호·링크·영상 칸은 그대로 (번호가 비어 있으면 다음 통산 번호)
     const cur = v[at].slice();
     h.forEach((k, i) => { if (row[k] !== undefined && row[k] !== '') cur[i] = row[k]; });
+    if (ni >= 0 && !/^\d+$/.test(String(v[at][ni]).trim())) cur[ni] = nextNo_(v, ni);
     sh.getRange(at + 1, 1, 1, h.length).setValues([cur]);
-  } else sh.appendRow(rowFor_(h, row));
+  } else { row.번호 = ni >= 0 ? nextNo_(v, ni) : ''; sh.appendRow(rowFor_(h, row)); }
+  } finally { lock.releaseLock(); }
   // 2) 아카이브기록 (비공개)
   const t = trpgSheet_(), tv = t.getDataRange().getValues();
   const rec = [id, Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), str(q.room, 40), str(q.sess, 5), title, date, str(q.one, 200), str(q.ending, 400),
@@ -585,16 +623,17 @@ function trpgSessions_(role) {
   const C = CacheService.getScriptCache(), c = C.get('trpg_ss');
   let L = c ? JSON.parse(c) : null;
   if (!L) {
+    try { trpgNumberAll_(); } catch (e) { Logger.log('trpg_no: ' + e); }
     L = [];
     const ss = SpreadsheetApp.openById(LOG_ID), lg = ss.getSheetByName('세션로그'), t = ss.getSheetByName('아카이브기록');
     const byFile = {};
     if (lg) { const v = lg.getDataRange().getValues(), h = v[0], col = k => h.indexOf(k);
-      v.slice(1).forEach(r => { const f = String(r[col('파일')] || ''); if (/^TRPG:/.test(f)) byFile[f.slice(5)] = { no: r[col('번호')], rule: r[col('룰')], kp: r[col('KP')], pl: r[col('PL')], pc: r[col('대장PC')] }; }); }
+      v.slice(1).forEach(r => { const f = String(r[col('파일')] || ''); if (/^TRPG:/.test(f)) byFile[f.slice(5)] = { no: r[col('번호')], part: col('회차') >= 0 ? r[col('회차')] : '', rule: r[col('룰')], kp: r[col('KP')], pl: r[col('PL')], pc: r[col('대장PC')] }; }); }
     if (t) t.getDataRange().getValues().slice(1).forEach(r => {
       const id = String(r[0] || ''); if (!/^r[a-z0-9]{4,12}#\d{1,5}$/.test(id)) return;
       const g = byFile[id] || {}, d = String(r[5] || '').match(/\d{4}-\d{2}-\d{2}/);
       L.push({ key: id, room: String(r[2] || ''), sess: +r[3] || 0, title: String(r[4] || ''), date: d ? d[0] : '', one: String(r[6] || ''),
-        no: /^\d+$/.test(String(g.no)) ? +g.no : null, rule: String(g.rule || ''), pc: String(g.pc || '').replace(/\s*\(추정\)\s*/g, ''), kp: String(g.kp || ''), pl: String(g.pl || ''),
+        no: /^\d+$/.test(String(g.no).trim()) ? +String(g.no).trim() : null, part: String(g.part || ''), rule: String(g.rule || ''), pc: String(g.pc || '').replace(/\s*\(추정\)\s*/g, ''), kp: String(g.kp || ''), pl: String(g.pl || ''),
         mine: /^(나|프레이피스|PrayPeace|PP)$/i.test(String(g.kp || '').trim()) ? 'KP' : 'PL' });   // 대장이 키퍼였는지 (방이 KP 칸에 '나'를 보냄)
     });
     const s = JSON.stringify(L); if (s.length < 90000) C.put('trpg_ss', s, 600);

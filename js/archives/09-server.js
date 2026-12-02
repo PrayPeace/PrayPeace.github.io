@@ -267,7 +267,9 @@ function mergeTrpg(list) {
   TRPG_ROOMS = {};
   list.forEach(x => {
     const room = String(x.key).split('#')[0],
-      id = 'trpg-' + String(x.key).replace(/[^a-z0-9]/g, '-');
+      oldId = 'trpg-' + String(x.key).replace(/[^a-z0-9]/g, '-'),
+      // 12-02: 서고가 통산 번호를 매겨 보내면 옛 기록과 같은 이름표(s-번호)를 쓴다. 번호가 없을 때만 예전 이름표
+      id = x.no != null ? 's-' + x.no : oldId;
     // ① 정적 기록에 이미 있는 세션이면 그 기록에 이어 붙임
     const old = D.sessions.find(v => !v.trpgOnly && (v.trpgKey === x.key || (x.no != null && v.no === x.no && !String(v.id).startsWith('trpg-'))));
     if (old) {
@@ -275,7 +277,7 @@ function mergeTrpg(list) {
       old.trpg = { room: x.room, kp: x.kp || '', pl: x.pl || '' };
       if (!old.summary && x.one) old.summary = { text: x.one, status: 'approved' };
       if (!old.date && x.date) old.date = { v: x.date, prec: 'day', sure: true, src: 'TRPG Archive 기록' };
-      const dup = D.sessions.findIndex(v => v.id === id);
+      const dup = D.sessions.findIndex(v => v.trpgOnly && v.trpgKey === x.key);
       if (dup >= 0) D.sessions.splice(dup, 1);
       (TRPG_ROOMS[room] = TRPG_ROOMS[room] || { room, name: x.room || x.title, rule: x.rule, n: 0, how: 'static', sc: old.scenarioId }).n++;
       return;
@@ -299,6 +301,7 @@ function mergeTrpg(list) {
       id,
       no: x.no ?? null,
       title: x.title || (x.room || '') + ' ' + x.sess + '회차',
+      partLabel: x.part || (x.sess ? (x.room ? x.room + ' ' : '') + x.sess + '회차' : ''),
       scenarioId: sc.id,
       playthroughId: ptid,
       part: x.sess || null,
@@ -312,7 +315,7 @@ function mergeTrpg(list) {
       trpgOnly: true,
       trpg: { room: x.room, kp: x.kp || '', pl: x.pl || '' }
     };
-    const i = D.sessions.findIndex(v => v.id === id);
+    const i = D.sessions.findIndex(v => v.trpgOnly && v.trpgKey === x.key);
     if (i >= 0) D.sessions[i] = ses;
     else D.sessions.push(ses);
   });
@@ -320,7 +323,10 @@ function mergeTrpg(list) {
   D.scenarios = D.scenarios.filter(v => !v.trpgTemp || D.sessions.some(s => s.scenarioId === v.id));
   idx();
   D.sessions.forEach(s => {
-    if (s.trpgKey) byId['TRPG:' + s.trpgKey] = s;
+    if (s.trpgKey) {
+      byId['TRPG:' + s.trpgKey] = s;
+      byId['trpg-' + String(s.trpgKey).replace(/[^a-z0-9]/g, '-')] = byId['trpg-' + String(s.trpgKey).replace(/[^a-z0-9]/g, '-')] || s;   // 예전 주소(#…/trpg-…)도 열리게
+    }
   });
 
 }

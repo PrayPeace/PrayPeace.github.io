@@ -171,7 +171,7 @@ function sessionDetail(s) {
         : '<span class="locked">결말은 공개하지 않았어요.</span>';
   return `<div class="detail" style="padding:6px 0 20px"><a href="#sessions" class="btn back">← 세션 목록</a>
 <div class="pagehead" style="padding-top:14px"><h2 style="font-family:var(--f-head);font-size:24px">${esc(s.title)}</h2></div>
-<div>${s.no != null ? `<span class="tag gold">${s.no}번</span>` : s.trpgKey ? '' : '<span class="tag warn">목차 번호 없음</span>'}${s.trpgKey ? '<span class="tag gold" title="TRPG Archive 방에서 바로 보낸 세션">TRPG Archive</span>' : ''}<span class="tag">${esc(s.rule)}</span>${s.role === 'KP' ? '<span class="tag gold">대장 키퍼</span>' : ''}${s.campaignId ? `<span class="tag">${esc(camp[s.campaignId].title)}</span>` : ''}</div>
+<div>${s.no != null ? `<span class="tag gold">${s.no}번</span>` : s.trpgKey ? '' : '<span class="tag warn">목차 번호 없음</span>'}${s.trpgKey ? '<span class="tag gold" title="TRPG Archive 방에서 바로 보낸 세션">TRPG Archive</span>' : ''}${s.partLabel ? `<span class="tag">${esc(s.partLabel)}</span>` : ''}<span class="tag">${esc(s.rule)}</span>${s.role === 'KP' ? '<span class="tag gold">대장 키퍼</span>' : ''}${s.campaignId ? `<span class="tag">${esc(camp[s.campaignId].title)}</span>` : ''}</div>
 <dl class="kv">
   <dt>날짜</dt><dd>${dateText(s.date)}${s.date?.src && !dateSure(s.date) ? ` <small class="locked">(${esc(s.date.src)} 기준)</small>` : ''}</dd>
   <dt>시나리오</dt><dd><a href="#${sc.id}">${esc(sc.title)}</a>${pts.length > 1 ? ` · ${pi + 1}회차` : ''}</dd>

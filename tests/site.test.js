@@ -18,7 +18,7 @@ async function serve(ctx){
   await ctx.route(/script\.google\.com/,r=>webapp(r));
 }
 // 웹 앱 흉내: 실제 서버 대신 같은 모양의 답을 준다
-const TRPG_LIST=[{key:'rv1v1azvd#2',room:'질긴 결속',sess:2,title:'CoC 질긴 결속',date:'2026-11-27',one:'방에서 온 한 줄 요약 시험',no:null,rule:'CoC',pc:'루시',kp:'',pl:''},{key:'rdupdupdu#4',room:'옛 기록 방',sess:4,title:'번호가 같은 세션',date:'2022-01-01',one:'겹침 시험',no:130,rule:'CoC',pc:'',kp:'',pl:''},{key:'rv1v1azvd#1',room:'질긴 결속',sess:1,title:'질긴 결속 1회차',date:'2026-11-19',one:'첫 회차 한 줄',no:null,rule:'CoC',pc:'루시',kp:'',pl:''}];
+const TRPG_LIST=[{key:'rv1v1azvd#2',room:'질긴 결속',sess:2,title:'CoC 질긴 결속',date:'2026-11-27',one:'방에서 온 한 줄 요약 시험',no:null,rule:'CoC',pc:'루시',kp:'',pl:''},{key:'rnumnumnu#3',room:'번호 받은 방',sess:3,title:'번호 받은 세션',date:'2026-12-01',one:'통산 번호 시험',no:213,part:'번호 받은 방 3회차',rule:'CoC',pc:'',kp:'',pl:''},{key:'rdupdupdu#4',room:'옛 기록 방',sess:4,title:'번호가 같은 세션',date:'2022-01-01',one:'겹침 시험',no:130,rule:'CoC',pc:'',kp:'',pl:''},{key:'rv1v1azvd#1',room:'질긴 결속',sess:1,title:'질긴 결속 1회차',date:'2026-11-19',one:'첫 회차 한 줄',no:null,rule:'CoC',pc:'루시',kp:'',pl:''}];
 const WA={v:0,sets:0,rv:{'sum:s-130':{st:'ok',pub:'승인된 요약 시험'}},calls:[],cover:{},picks:[]};
 function webapp(route){
   const u=new URL(route.request().url()), j=o=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(o)});
@@ -155,6 +155,8 @@ function webapp(route){
   await p.fill('#scmemo','개변 시험'); await p.click('[data-scmemo]'); await p.selectOption('[data-rate="pt-yeolgae-1"][data-k="work"]','3'); await p.waitForTimeout(900);
   ok('관리자: 개변 메모·평점 저장',WA.rv['sc:sc-yeolgae'].memo==='개변 시험'&&WA.rv['rate:pt-yeolgae-1'].work===3);
   await go('check'); await p.waitForTimeout(300); {const v=await p.inputValue('#trpgCode'); ok('점검: 지금 쓰는 연결 코드가 바로 보임',v.endsWith('#KEYNOW123'))}
+  {const d=await p.evaluate(()=>{const x=byId['s-213'];return x&&{key:x.trpgKey,no:x.no,old:byId['trpg-rnumnumnu-3']===x}}); ok('통산 번호를 받은 방 세션은 옛 기록과 같은 이름표(s-213)로, 예전 주소도 열림',d&&d.key==='rnumnumnu#3'&&d.no===213&&d.old,JSON.stringify(d))}
+  await go('s-213'); {const t=await text(); ok('세션 상세에 통산 번호·회차가 보임',t.includes('213번')&&t.includes('번호 받은 방 3회차'))}
   {const d=await p.evaluate(()=>({dup:D.sessions.filter(s=>s.trpgKey==='rdupdupdu#4').map(s=>s.id),n130:D.sessions.filter(s=>s.no===130).length})); ok('같은 번호의 방 세션은 기존 기록에 붙고 두 번 안 보임',d.dup.join()==='s-130'&&d.n130===1,JSON.stringify(d))}
   await go('inbox'); await p.waitForTimeout(200); await p.click('[data-inbtab="link"]'); await p.waitForTimeout(100);
   {const t=await p.textContent('#inbList'); ok('작업함: 방 ↔ 시나리오 목록에 방이 뜸',t.includes('질긴 결속'),t.slice(0,200))}
