@@ -58,8 +58,7 @@ function weeklyBackup_(force) {
     const it = DriveApp.getFoldersByName('서고 백업'), folder = it.hasNext() ? it.next() : DriveApp.createFolder('서고 백업');
     const day = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'), made = [];
     DriveApp.getFileById(LOG_ID).makeCopy('세션 로그 백업 ' + day, folder); made.push('세션 로그');
-    const pf = DriveApp.getFilesByName('praypeace-archives-private.json'); let best = null;
-    while (pf.hasNext()) { const f = pf.next(); if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f; }
+    const best = privFile_();
     if (best) { best.makeCopy('비공개 원본 백업 ' + day + '.json', folder); made.push('비공개 원본'); }
     folder.createFile('작업함 백업 ' + day + '.json', JSON.stringify({ v: +(P.getProperty('PA_RV_V') || 0), rv: getBig_(P, 'PA_RV', {}) }), 'application/json'); made.push('작업함');
     // 종류마다 최근 BACKUP_KEEP개만
@@ -211,14 +210,14 @@ function toast_(m) { try { SpreadsheetApp.getActiveSpreadsheet().toast(m, '📚 
  *  - POST {op:'whoami'}                   → {role, exp}
  *  - POST {op:'pa_view'}                  친구 범위까지 보이는 결말 (로그인한 누구나)
  *  - POST {op:'pa_get'} / {op:'pa_set', rv}   작업함 검토 기록 + 비공개 원본 (관리자)
- * 비공개 원본은 드라이브의 'praypeace-archives-private.json' (가장 최근 것)에서 읽음. 깃허브에는 없음.
+ * 비공개 원본은 드라이브의 'praypeace-archives-private.json'(파일 ID PRIV_FILE_ID로 바로 엶)에서 읽음. 깃허브에는 없음.
  */
 const TOKEN_DAYS = 14;
 const ADMIN_TOKEN_HOURS = 12;   // 관리자 표는 짧게 (12-02): 친구 14일, 관리자 12시간
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function doGet(e) {
   const P = PropertiesService.getScriptProperties();
-  if (e && e.parameter && e.parameter.op === 'pa_pub') return json_(Object.assign({ ok: true }, paPub_(P, '')));
+  if (e && e.parameter && e.parameter.op === 'pa_pub') return json_(paOut_(P, ''));
   if (e && e.parameter && e.parameter.op === 'covers') return json_({ ok: true, cover: JSON.parse(P.getProperty('COVER') || '{}'), picks: JSON.parse(P.getProperty('PICKS') || '[]') });
   return json_({ ok: false, error: 'old' });   // 비밀번호를 주소에 싣는 옛 방식은 막음
 }
@@ -251,15 +250,48 @@ function getBig_(P, k, d) {
   let s = ''; for (let i = 0; i < n; i++) s += P.getProperty(k + '_' + i) || '';
   try { return JSON.parse(s); } catch (x) { return d; }
 }
-function paPriv_() {
-  const C = CacheService.getScriptCache(), c = C.get('pa_priv');
-  if (c) return withTrpgMem_(JSON.parse(c));
+/* 캐시 한 칸은 100KB(바이트)까지라 큰 글은 나눠 담는다 (12-02: 예전엔 9만 자 넘으면 아예 안 담아서, 비공개 원본을 요청마다 드라이브에서 다시 읽었음) */
+function cPut_(C, k, s, ttl) {
+  const parts = chunkBytes_(s, 90000), o = {};
+  if (parts.length > 20) return false;
+  parts.forEach((x, i) => { o[k + '#' + i] = x; }); o[k + '#n'] = String(parts.length);
+  try { C.putAll(o, ttl); return true; } catch (e) { return false; }
+}
+function cGet_(C, k) {
+  const n = +(C.get(k + '#n') || 0); if (!n) return null;
+  const keys = []; for (let i = 0; i < n; i++) keys.push(k + '#' + i);
+  const got = C.getAll(keys); let s = '';
+  for (const kk of keys) { if (got[kk] == null) return null; s += got[kk]; }
+  return s;
+}
+function cDel_(C, ks) { const all = []; ks.forEach(k => { all.push(k + '#n'); for (let i = 0; i < 20; i++) all.push(k + '#' + i); }); C.removeAll(all); }
+// 비공개 원본 묶음: 파일 ID로 바로 연다 (속성 PRIV_FILE_ID가 있으면 그것, 없으면 아래 값). 못 열면 예전처럼 이름으로 가장 최근 것
+const PRIV_FILE_ID = '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C';
+function privFile_() {
+  const id = PropertiesService.getScriptProperties().getProperty('PRIV_FILE_ID') || PRIV_FILE_ID;
+  try { if (id) return DriveApp.getFileById(id); } catch (e) { Logger.log('priv id: ' + e); }
   const it = DriveApp.getFilesByName('praypeace-archives-private.json');
   let best = null; while (it.hasNext()) { const f = it.next(); if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f; }
-  const o = best ? JSON.parse(best.getBlob().getDataAsString('UTF-8')) : { sessions: {}, playthroughs: {} };
-  const s = JSON.stringify(o); if (s.length < 90000) C.put('pa_priv', s, 600);
+  return best;
+}
+function paPriv_() {
+  const C = CacheService.getScriptCache(), c = cGet_(C, 'pa_priv');
+  if (c) return withTrpgMem_(JSON.parse(c));
+  const f = privFile_();
+  let o = { sessions: {}, playthroughs: {} };
+  try { if (f) o = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { Logger.log('priv: ' + e); }
+  cPut_(C, 'pa_priv', JSON.stringify(o), 600);
   return withTrpgMem_(o);
 }
+// 방문객·친구에게 주는 답(pa_pub·pa_view)은 통째로 5분 담아 둔다. 작업함 저장·방 세션 받기 때 비움
+function paOut_(P, role) {
+  const C = CacheService.getScriptCache(), k = 'pa_out_' + (role || 'pub'), c = cGet_(C, k);
+  if (c) return JSON.parse(c);
+  const o = Object.assign({ ok: true }, paPub_(P, role));
+  cPut_(C, k, JSON.stringify(o), 300);
+  return o;
+}
+function paOutClear_() { try { cDel_(CacheService.getScriptCache(), ['pa_out_pub', 'pa_out_friend', 'pa_out_admin']); } catch (e) {} }
 /* 방문객에게 보일 것만: 승인한 요약(pub), 승인+공개 결말, 대장이 확정한 회차 */
 function paPub_(P, role) {
   const rv = getBig_(P, 'PA_RV', {}), pv = paPriv_(), o = { sum: {}, end: {}, pt: {}, rev: {}, sc: {}, rate: {}, mem: {}, trpgsc: {} };
@@ -333,7 +365,7 @@ function doPost(e) {
     if (q.op === 'logout') { delete m[th]; P.setProperty('TOKENS', JSON.stringify(m)); return json_({ ok: true }); }
     const role = trole_(m[th]);
     if (q.op === 'whoami') return json_({ ok: true, role: role, exp: texp_(m[th]) });
-    if (q.op === 'pa_view') return json_(Object.assign({ ok: true }, paPub_(P, role)));
+    if (q.op === 'pa_view') return json_(paOut_(P, role));
     if (q.op === 'sessions') return sessions_(m[th]);
     if (q.op === 'fav') return json_({ ok: true, fav: JSON.parse(P.getProperty('FAV') || '[]') });
     if (role !== 'admin') return json_({ ok: false, error: 'role' });   // 아래는 쓰기: 관리자만
@@ -348,7 +380,7 @@ function doPost(e) {
       if (!rv || u8len_(s) > 400000) return json_({ ok: false, error: 'big' });   // 스크립트 속성 전체 한도(500KB) 안에서
       const cur = +(P.getProperty('PA_RV_V') || 0);
       if (q.base != null && +q.base !== cur) return json_({ ok: false, error: 'stale', rv: getBig_(P, 'PA_RV', {}), v: cur });
-      putBig_(P, 'PA_RV', s); P.setProperty('PA_RV_V', String(cur + 1)); return json_({ ok: true, n: Object.keys(rv).length, v: cur + 1 });
+      putBig_(P, 'PA_RV', s); P.setProperty('PA_RV_V', String(cur + 1)); paOutClear_(); return json_({ ok: true, n: Object.keys(rv).length, v: cur + 1 });
     }
     if (q.op === 'fav') return json_({ ok: true, fav: JSON.parse(P.getProperty('FAV') || '[]') });
     if (q.op === 'favset') {
@@ -518,7 +550,7 @@ function trpgIn_(q) {
     JSON.stringify((Array.isArray(q.epilogue) ? q.epilogue : []).slice(0, 20).map(x => str(x, 400))), JSON.stringify(quotes), str(q.keys, 300), str(q.body, 20000)];
   let ta = -1; for (let r = 1; r < tv.length; r++) if (String(tv[r][0]) === id) { ta = r; break; }
   if (ta > 0) t.getRange(ta + 1, 1, 1, rec.length).setValues([rec]); else t.appendRow(rec);
-  CacheService.getScriptCache().removeAll(['trpg_mem', 'trpg_ss']);
+  CacheService.getScriptCache().removeAll(['trpg_mem', 'trpg_ss']); paOutClear_();
   return { ok: true, added: at < 0, row: at > 0 ? at + 1 : sh.getLastRow() };
 }
 // 추억관에 걸 명대사: 비공개 묶음의 memories에 더해 줌 (승인된 것으로, 로그인한 사람만)
