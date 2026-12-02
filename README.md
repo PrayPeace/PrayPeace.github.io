@@ -15,6 +15,7 @@ EX LIBRIS · EST. 2021 — 수많은 세계, 수많은 삶, 그리고 우리가 
 | `tools/import_list.py` | 세션 목록 표(CSV) → 비공개 원본에 빠진 세션·시나리오·회차를 채움. 손으로 다듬은 기록은 건드리지 않음 |
 | `tools/build_private.py` | 비공개 원본 → 관리자 작업함용 묶음. 대장 드라이브에 `praypeace-archives-private.json`으로 올림(저장소에 안 둠) |
 | 로그인 | 캐릭터 서고와 같은 앱 스크립트 웹 앱. 친구(읽기) · 관리자(쓰기)는 서버가 정함. 작업함 승인은 서버에 저장되고, 방문객은 `?op=pa_pub`로 승인·공개된 것만 받음 |
+| `server/서고_자동반영.gs` · `server/tests/gs.test.js` | **서고 서버**(앱 스크립트 웹 앱) 코드와 시험. 고치는 법은 `server/README.md`. 배포는 Character_Archive의 "서고 스크립트 배포"가 이 파일을 가져가서 함 (12-02 옮김) |
 | `tests/site.test.js` | 방문객 화면 시험(Playwright). `CA_DIR=<Character_Archive 경로> node tests/site.test.js` |
 
 캐릭터는 지금의 캐릭터 서고(`/Character_Archive/characters.json`)를 그대로 읽는다. 그쪽의 자동 반영(원본 시트 → 매일 05시)이 이곳에도 바로 보인다.
