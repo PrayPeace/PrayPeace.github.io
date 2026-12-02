@@ -61,8 +61,7 @@ function weeklyBackup_(force) {
     const best = privFile_();
     if (best) { best.makeCopy('비공개 원본 백업 ' + day + '.json', folder); made.push('비공개 원본'); }
     // 비공개 원본 전체(source 묶음, 12-02부터 드라이브가 유일한 원본)
-    const sf = DriveApp.getFilesByName('praypeace-archives-source.json'); let src = null;
-    while (sf.hasNext()) { const f = sf.next(); if (!src || f.getLastUpdated() > src.getLastUpdated()) src = f; }
+    const src = newestMine_('praypeace-archives-source.json');
     if (src) { src.makeCopy('비공개 원본 전체 백업 ' + day + '.json', folder); made.push('비공개 원본 전체'); }
     folder.createFile('작업함 백업 ' + day + '.json', JSON.stringify({ v: +(P.getProperty('PA_RV_V') || 0), rv: getBig_(P, 'PA_RV', {}) }), 'application/json'); made.push('작업함');
     // 종류마다 최근 BACKUP_KEEP개만
@@ -214,7 +213,7 @@ function toast_(m) { try { SpreadsheetApp.getActiveSpreadsheet().toast(m, '📚 
  *  - POST {op:'whoami'}                   → {role, exp}
  *  - POST {op:'pa_view'}                  친구 범위까지 보이는 결말 (로그인한 누구나)
  *  - POST {op:'pa_get'} / {op:'pa_set', rv}   작업함 검토 기록 + 비공개 원본 (관리자)
- * 비공개 원본은 드라이브의 'praypeace-archives-private.json'(파일 ID PRIV_FILE_ID로 바로 엶)에서 읽음. 깃허브에는 없음.
+ * 비공개 원본은 드라이브의 'praypeace-archives-private.json'(내 것 중 가장 최근 것, 캐시 10분)에서 읽음. 깃허브에는 없음.
  */
 const TOKEN_DAYS = 14;
 const ADMIN_TOKEN_HOURS = 12;   // 관리자 표는 짧게 (12-02): 친구 14일, 관리자 12시간
@@ -269,14 +268,24 @@ function cGet_(C, k) {
   return s;
 }
 function cDel_(C, ks) { const all = []; ks.forEach(k => { all.push(k + '#n'); for (let i = 0; i < 20; i++) all.push(k + '#' + i); }); C.removeAll(all); }
-// 비공개 원본 묶음: 파일 ID로 바로 연다 (속성 PRIV_FILE_ID가 있으면 그것, 없으면 아래 값). 못 열면 예전처럼 이름으로 가장 최근 것
-const PRIV_FILE_ID = '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C';
-function privFile_() {
-  const id = PropertiesService.getScriptProperties().getProperty('PRIV_FILE_ID') || PRIV_FILE_ID;
-  try { if (id) return DriveApp.getFileById(id); } catch (e) { Logger.log('priv id: ' + e); }
-  const it = DriveApp.getFilesByName('praypeace-archives-private.json');
-  let best = null; while (it.hasNext()) { const f = it.next(); if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f; }
+// 같은 이름의 드라이브 파일 중 '내(스크립트 주인) 것'에서 가장 최근 것. 남이 공유해 준 옛 사본(예: 예전 보조 계정 것)은 건너뜀.
+// Claude의 드라이브 연결은 남이 만든 파일 내용을 덮어쓸 수 없어서, 고칠 때마다 새 파일로 올리고 옛것은 휴지통에 넣는다 → 그래서 이름으로 가장 최근 것을 쓴다 (12-02).
+// 결과는 캐시(10분)에 담기므로 드라이브 검색은 10분에 한 번 정도.
+function newestMine_(name) {
+  let me = ''; try { me = Session.getEffectiveUser().getEmail(); } catch (e) {}
+  const it = DriveApp.getFilesByName(name); let best = null;
+  while (it.hasNext()) {
+    const f = it.next();
+    try { if (me && f.getOwner() && f.getOwner().getEmail() !== me) continue; } catch (e) {}
+    if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f;
+  }
   return best;
+}
+// 비공개 원본 묶음(서버용): 속성 PRIV_FILE_ID가 있으면 그 파일, 없으면 이름으로 내 것 중 가장 최근 것
+function privFile_() {
+  const id = PropertiesService.getScriptProperties().getProperty('PRIV_FILE_ID');
+  try { if (id) return DriveApp.getFileById(id); } catch (e) { Logger.log('priv id: ' + e); }
+  return newestMine_('praypeace-archives-private.json');
 }
 function paPriv_() {
   const C = CacheService.getScriptCache(), c = cGet_(C, 'pa_priv');
