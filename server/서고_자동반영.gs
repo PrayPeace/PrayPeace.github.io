@@ -46,7 +46,7 @@ function removeDailyTrigger() {
 /* ---------- 1. 모음집 → 깃허브 ---------- */
 /* ---------- 비공개 자료 주간 백업 (12-02) ----------
  * 매일 05시 syncToSite가 부를 때마다 확인해서, 지난 백업에서 6.5일이 지났으면 드라이브 '서고 백업' 폴더에 사본을 남긴다.
- *  - 비공개 세션 로그 시트 사본 · 비공개 원본 묶음(praypeace-archives-private.json) 사본 · 작업함 검토 기록(PA_RV) json
+ *  - 비공개 세션 로그 시트 사본 · 비공개 원본 묶음(praypeace-archives-private.json) 사본 · 비공개 원본 전체(praypeace-archives-source.json) 사본 · 작업함 검토 기록(PA_RV) json
  *  - 종류마다 최근 8개만 두고 더 오래된 것은 휴지통으로 (드라이브 휴지통에서 30일 동안 되살릴 수 있음)
  * 메뉴 '📚 서고 → 비공개 자료 지금 백업하기'로 바로 할 수도 있다. */
 const BACKUP_KEEP = 8;
@@ -60,10 +60,14 @@ function weeklyBackup_(force) {
     DriveApp.getFileById(LOG_ID).makeCopy('세션 로그 백업 ' + day, folder); made.push('세션 로그');
     const best = privFile_();
     if (best) { best.makeCopy('비공개 원본 백업 ' + day + '.json', folder); made.push('비공개 원본'); }
+    // 비공개 원본 전체(source 묶음, 12-02부터 드라이브가 유일한 원본)
+    const sf = DriveApp.getFilesByName('praypeace-archives-source.json'); let src = null;
+    while (sf.hasNext()) { const f = sf.next(); if (!src || f.getLastUpdated() > src.getLastUpdated()) src = f; }
+    if (src) { src.makeCopy('비공개 원본 전체 백업 ' + day + '.json', folder); made.push('비공개 원본 전체'); }
     folder.createFile('작업함 백업 ' + day + '.json', JSON.stringify({ v: +(P.getProperty('PA_RV_V') || 0), rv: getBig_(P, 'PA_RV', {}) }), 'application/json'); made.push('작업함');
     // 종류마다 최근 BACKUP_KEEP개만
     const kinds = {}, fi = folder.getFiles();
-    while (fi.hasNext()) { const f = fi.next(), m = /^(세션 로그 백업|비공개 원본 백업|작업함 백업) /.exec(f.getName()); if (m) (kinds[m[1]] = kinds[m[1]] || []).push(f); }
+    while (fi.hasNext()) { const f = fi.next(), m = /^(세션 로그 백업|비공개 원본 백업|비공개 원본 전체 백업|작업함 백업) /.exec(f.getName()); if (m) (kinds[m[1]] = kinds[m[1]] || []).push(f); }
     Object.keys(kinds).forEach(k => kinds[k].sort((a, b) => b.getDateCreated() - a.getDateCreated()).slice(BACKUP_KEEP).forEach(f => f.setTrashed(true)));
     P.setProperty('BACKUP_AT', String(Date.now()));
     return { ok: true, made: made };
