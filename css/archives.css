@@ -371,3 +371,8 @@ h4.ybh{margin:14px 0 6px;font-size:14px;color:var(--gilt)}
 .fileno{font-family:ui-monospace,Consolas,monospace;font-size:12px;letter-spacing:.14em;color:var(--gilt);margin-bottom:2px}
 .fileno span{color:var(--dust)}
 .cd .tagline{font-family:var(--f-head);color:var(--ivory);font-size:16px;margin:4px 0 8px;opacity:.92}
+
+/* 12-02: 작업함 저장 상태 */
+.rvstate{position:fixed;right:14px;bottom:14px;z-index:40;background:#24221f;border:1px solid var(--rule,#3a352d);border-radius:10px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.rvstate.ok{color:#9fd3a8}.rvstate.err{color:#ffb3ae;border-color:#6b2c29}.rvstate.busy{color:var(--gilt,#e2b14a)}
+.rvstate[hidden]{display:none}

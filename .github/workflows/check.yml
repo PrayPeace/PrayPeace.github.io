@@ -13,3 +13,17 @@ jobs:
         env:
           NICKNAMES: ${{ secrets.NICKNAMES }}   # 저장소 비밀값. 없으면 닉네임 검사만 건너뜀
         run: python3 tools/check_public.py data --characters /tmp/characters.json
+  site:
+    # 화면 시험 (12-02): 실제 브라우저로 서고 화면 100여 가지를 확인 (서버는 가짜). 캐릭터 데이터는 Character_Archive 저장소에서
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: PrayPeace/Character_Archive, path: ca }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - name: 화면 시험
+        env: { CA_DIR: "${{ github.workspace }}/ca" }
+        run: node tests/site.test.js
