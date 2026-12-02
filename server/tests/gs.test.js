@@ -7,6 +7,7 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', '서고_자동반영.gs')
 
 // ── 가짜 Apps Script ──
 function makeEnv(opts = {}) {
+  const lockHeld = { n: 0 };
   const props = Object.assign({}, opts.props || {}), cache = {}, books = {};
   let now = opts.now || Date.parse('2026-12-02T04:00:00Z'), uuid = 0;
   const nowRef = () => now;
@@ -50,7 +51,7 @@ function makeEnv(opts = {}) {
       getAll: ks => { const r = {}; ks.forEach(k => { if (k in cache) r[k] = cache[k]; }); return r; },
       remove: k => { delete cache[k]; }, removeAll: ks => ks.forEach(k => delete cache[k])
     }) },
-    LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if (lockHeld.n) throw new Error('스크립트 잠금을 한 실행에서 두 번 잡음'); lockHeld.n = 1; this.mine = 1; }, tryLock() { if (lockHeld.n) return false; lockHeld.n = 1; this.mine = 1; return true; }, releaseLock() { if (this.mine) { lockHeld.n = 0; this.mine = 0; } } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
     Utilities: {
       getUuid: () => crypto.randomUUID ? crypto.randomUUID() : 'u' + (++uuid),
@@ -127,7 +128,7 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
 }
 {
   const env = makeEnv({ props: { LOG_PASSWORD: FRIEND } });
-  ok('관리자 비밀번호가 없을 때 친구 비밀번호는 (예전 방식대로) 관리자', login(env, FRIEND).role === 'admin');
+  ok('관리자 비밀번호가 없으면 친구 비밀번호는 친구까지만 (관리자 표 안 줌)', login(env, FRIEND).role === 'friend');
 }
 {
   const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN, LOG_PASSWORD: FRIEND } });
@@ -146,12 +147,12 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN, LOG_PASSWORD: FRIEND } });
   const a = login(env, ADMIN).token;
   const rv = {}; for (let i = 0; i < 300; i++) rv['sum:s-' + i] = { pub: '한글 요약입니다 🎲 '.repeat(20), st: 'ok' };
-  const s = post(env, { op: 'pa_set', token: a, rv });
+  const s = post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv });
   ok('한글이 많은 작업함도 저장됨 (한 칸 9KB 안으로 나눠 담음)', s.ok && s.n === 300, s);
   const g = post(env, { op: 'pa_get', token: a });
   ok('저장한 작업함을 그대로 다시 읽음', g.ok && JSON.stringify(g.rv) === JSON.stringify(rv));
   const small = { 'sum:s-1': { pub: '짧음' } };
-  post(env, { op: 'pa_set', token: a, rv: small });
+  post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: small });
   ok('작업함이 줄면 남는 조각을 지움', +env.props.PA_RV_N === 1 && !('PA_RV_1' in env.props));
   const g0 = post(env, { op: 'pa_get', token: a });
   const s1 = post(env, { op: 'pa_set', token: a, rv: { 'sum:s-1': { pub: '탭 A' } }, base: g0.v });
@@ -160,9 +161,11 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   ok('다른 탭이 먼저 저장했으면(옛 판 번호) 덮지 않고 지금 것을 돌려줌', !s2.ok && s2.error === 'stale' && s2.v === s1.v && s2.rv['sum:s-1'].pub === '탭 A' && !s2.rv['sum:s-2']);
   const s3 = post(env, { op: 'pa_set', token: a, rv: Object.assign({}, s2.rv, { 'sum:s-2': { pub: '탭 B' } }), base: s2.v });
   ok('합쳐서 다시 보내면 두 탭의 변경이 모두 남음', s3.ok && post(env, { op: 'pa_get', token: a }).rv['sum:s-1'].pub === '탭 A' && post(env, { op: 'pa_get', token: a }).rv['sum:s-2'].pub === '탭 B');
+  const nb = post(env, { op: 'pa_set', token: a, rv: { 'sum:s-3': { pub: '판 번호 없음' } } });
+  ok('판 번호(base) 없이 보내면 덮지 않고 지금 것을 돌려줌', !nb.ok && nb.error === 'stale' && !nb.rv['sum:s-3']);
   const before = JSON.stringify(post(env, { op: 'pa_get', token: a }).rv);
   const huge = {}; for (let i = 0; i < 2000; i++) huge['sum:s-' + i] = { pub: '가'.repeat(100) };
-  const h = post(env, { op: 'pa_set', token: a, rv: huge });
+  const h = post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: huge });
   ok('400KB(바이트)를 넘는 작업함은 거절하고 예전 것을 지킴', !h.ok && h.error === 'big' && JSON.stringify(post(env, { op: 'pa_get', token: a }).rv) === before);
 }
 
@@ -181,14 +184,14 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   };
   const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN, LOG_PASSWORD: FRIEND }, privFile: priv });
   const a = login(env, ADMIN).token, f = login(env, FRIEND).token;
-  post(env, { op: 'pa_set', token: a, rv: { 'sum:s-9': { pub: '승인 요약' }, 'sum:s-8': { text: '아직 초안' }, 'sc:x': { owned: true, memo: '개변 메모' } } });
+  post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: { 'sum:s-9': { pub: '승인 요약' }, 'sum:s-8': { text: '아직 초안' }, 'sc:x': { owned: true, memo: '개변 메모' } } });
   const pub = get(env, 'pa_pub'), fr = post(env, { op: 'pa_view', token: f });
   ok('방문객: 승인한 요약만 (초안은 안 보임)', pub.sum['s-9'] === '승인 요약' && !pub.sum['s-8']);
   ok('방문객: 공개 결말만, 친구·비공개 결말은 안 보임', pub.end['s-1'] === '공개 결말' && !pub.end['s-2'] && !pub.end['s-3']);
   ok('친구: 친구 결말까지, 비공개 결말은 안 보임', fr.end['s-1'] && fr.end['s-2'] === '친구 결말' && !fr.end['s-3']);
   ok('방문객: 친구가 나오는 추억은 안 보임', pub.mem['m-1'] && !pub.mem['m-2']);
   ok('친구: 친구가 나오는 추억도 보임', fr.mem['m-1'] && fr.mem['m-2']);
-  post(env, { op: 'pa_set', token: a, rv: { 'trpgsc:rabcdefgh': { st: 'ok', sc: 'sc-12' }, 'trpgsc:rzzzzzzzz': { st: 'draft', sc: 'sc-9' } } });
+  post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: { 'trpgsc:rabcdefgh': { st: 'ok', sc: 'sc-12' }, 'trpgsc:rzzzzzzzz': { st: 'draft', sc: 'sc-9' } } });
   const pub2 = get(env, 'pa_pub');
   ok('방 ↔ 시나리오 연결: 확인한 것만 방문객에게 나감', pub2.trpgsc && pub2.trpgsc.rabcdefgh === 'sc-12' && !('rzzzzzzzz' in pub2.trpgsc), pub2.trpgsc);
   ok('시나리오 개변 메모는 누구에게도 안 나감', !JSON.stringify(pub).includes('개변 메모') && !JSON.stringify(fr).includes('개변 메모'));
@@ -201,6 +204,7 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   const f = login(env, FRIEND).token, r = post(env, { op: 'sessions', token: f });
   ok('친구 세션 로그: 줄은 오고 머리말(확인용)은 빠짐', r.ok && r.sessions.length === 1 && r.sessions[0]['시나리오'] === '첫 세션' && !('머리말' in r.sessions[0]));
   ok('방문객은 세션 로그를 못 받음', post(env, { op: 'sessions' }).error === 'auth');
+  { const sh = env.books[env.LOG]['세션로그'].rows; sh[0].push('비밀칸'); sh[1].push('새어 나가면 안 됨'); const r2 = post(env, { op: 'sessions', token: f }); ok('세션로그에 새 칸이 생겨도 허용 목록에 없으면 안 보냄', r2.ok && !('비밀칸' in r2.sessions[0]) && r2.sessions[0]['시나리오'] === '첫 세션'); }
 }
 
 // ── 5. TRPG Archive 세션 받기 ──
@@ -287,14 +291,14 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   for (let i = 0; i < 400; i++) big.sessions['s-' + i] = { ending: { text: '긴 결말 이야기 '.repeat(40), status: 'draft', vis: '비공개' } };
   const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN, LOG_PASSWORD: FRIEND }, privFile: big });
   const a = login(env, ADMIN).token;
-  post(env, { op: 'pa_set', token: a, rv: { 'end:s-1': { st: 'ok', vis: '공개' } } });
+  post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: { 'end:s-1': { st: 'ok', vis: '공개' } } });
   const r0 = env.DriveApp.drive.reads, p1 = get(env, 'pa_pub'), r1 = env.DriveApp.drive.reads;
   get(env, 'pa_pub'); post(env, { op: 'pa_view', token: login(env, FRIEND).token }); post(env, { op: 'pa_get', token: a });
   const r2 = env.DriveApp.drive.reads;
   ok('비공개 원본은 내 것 중 가장 최근 것 (남이 공유해 준 더 최근 사본은 건너뜀)', p1.end['s-1'] && !JSON.stringify(post(env, { op: 'pa_get', token: a }).priv).includes('WRONG'));
   ok('큰 비공개 원본(100KB 넘음)도 캐시에 나눠 담아, 다음 요청부터 드라이브를 다시 안 읽음', p1.end['s-1'] && r1 - r0 === 1 && r2 === r1, { r0, r1, r2, size: JSON.stringify(big).length });
   const before = JSON.stringify(get(env, 'pa_pub').end);
-  post(env, { op: 'pa_set', token: a, rv: { 'end:s-1': { st: 'ok', vis: '공개' }, 'end:s-2': { st: 'ok', vis: '공개' } } });
+  post(env, { op: 'pa_set', token: a, base: +(env.props.PA_RV_V || 0), rv: { 'end:s-1': { st: 'ok', vis: '공개' }, 'end:s-2': { st: 'ok', vis: '공개' } } });
   const after = get(env, 'pa_pub').end;
   ok('작업함을 저장하면 방문객 답 캐시를 비워서 바로 반영', !JSON.parse(before)['s-2'] && after['s-2'], { before: Object.keys(JSON.parse(before)).length, after: Object.keys(after).length });
 }

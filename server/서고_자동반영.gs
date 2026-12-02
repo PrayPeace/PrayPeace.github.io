@@ -344,7 +344,7 @@ function doPost(e) {
   let q = {};
   try { q = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) { return json_({ ok: false }); }
   const P = PropertiesService.getScriptProperties(), C = CacheService.getScriptCache();
-  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000); LOCK_HELD_ = true;
   try {
     if (q.op === 'trpg_ping' || q.op === 'trpg_in') {     // TRPG 아카이브 방이 보냄: 연결 코드의 열쇠로 확인
       if (C.get('locked')) return json_({ ok: false, error: 'locked' });
@@ -359,7 +359,8 @@ function doPost(e) {
     if (q.op === 'login') {
       if (C.get('locked')) return json_({ ok: false, error: 'locked' });
       const want = P.getProperty('LOG_PASSWORD'), adm = P.getProperty('ADMIN_PASSWORD'), pw = String(q.pw || '');
-      const role = adm ? (pw === adm ? 'admin' : (want && pw === want ? 'friend' : '')) : (want && pw === want ? 'admin' : '');
+      // 관리자 비밀번호(ADMIN_PASSWORD)가 없으면 관리자 표는 아예 안 줌: 친구 비밀번호는 언제나 친구까지만 (12-02 검수)
+      const role = adm && pw === adm ? 'admin' : (want && pw === want && pw !== adm ? 'friend' : '');
       if (!role) {
         Utilities.sleep(800);
         const n = +(C.get('fails') || 0) + 1; C.put('fails', String(n), 600);
@@ -392,7 +393,7 @@ function doPost(e) {
       const rv = q.rv && typeof q.rv === 'object' ? q.rv : null, s = rv ? JSON.stringify(rv) : '';
       if (!rv || u8len_(s) > 400000) return json_({ ok: false, error: 'big' });   // 스크립트 속성 전체 한도(500KB) 안에서
       const cur = +(P.getProperty('PA_RV_V') || 0);
-      if (q.base != null && +q.base !== cur) return json_({ ok: false, error: 'stale', rv: getBig_(P, 'PA_RV', {}), v: cur });
+      if (q.base == null || q.base === '' || +q.base !== cur) return json_({ ok: false, error: 'stale', rv: getBig_(P, 'PA_RV', {}), v: cur });
       putBig_(P, 'PA_RV', s); P.setProperty('PA_RV_V', String(cur + 1)); paOutClear_(); return json_({ ok: true, n: Object.keys(rv).length, v: cur + 1 });
     }
     if (q.op === 'fav') return json_({ ok: true, fav: JSON.parse(P.getProperty('FAV') || '[]') });
@@ -411,11 +412,15 @@ function doPost(e) {
       P.setProperty('COVER', JSON.stringify(c)); return json_({ ok: true, cover: c });
     }
     return json_({ ok: false });
-  } finally { lock.releaseLock(); }
+  } finally { LOCK_HELD_ = false; lock.releaseLock(); }
 }
+// 한 실행 안에서 스크립트 잠금을 두 번 잡지 않게: doPost가 이미 잡았으면 안쪽(trpgIn_·trpgNumberAll_)은 그대로 씀 (12-02 검수)
+let LOCK_HELD_ = false;
+// 로그인한 사람에게 내주는 세션로그 칸 (허용 목록: 나중에 시트에 칸이 늘어도 저절로 나가지 않음, 12-02 검수)
+const SESSION_COLS_ = ['번호', '시나리오', '룰', 'KP', 'PL', '대장PC', '날짜', '녹화', '영상', '파일', '링크', '회차'];
 function sessions_(tv) {
   const v = SpreadsheetApp.openById(LOG_ID).getSheetByName('세션로그').getDataRange().getDisplayValues();
-  const h = v[0].filter(k => k !== '머리말');   // 머리말(확인용)은 안 보냄
+  const h = v[0].filter(k => SESSION_COLS_.indexOf(k) >= 0);
   return json_({ ok: true, exp: texp_(tv), sessions: v.slice(1).filter(r => r.join('')).map(r => Object.fromEntries(h.map(k => [k, r[v[0].indexOf(k)]]))) });
 }
 
@@ -534,7 +539,7 @@ function trpgNumberAll_() {
   if (!sh) return 0;
   let v = sh.getDataRange().getValues(); const h0 = v[0].map(String), fi0 = h0.indexOf('파일'), ni0 = h0.indexOf('번호');
   if (fi0 < 0 || ni0 < 0 || !v.slice(1).some(r => /^TRPG:/.test(String(r[fi0])) && !/^\d+$/.test(String(r[ni0]).trim()))) return 0;
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const own_ = !LOCK_HELD_, lock = own_ ? LockService.getScriptLock() : null; if (own_) { lock.waitLock(20000); LOCK_HELD_ = true; }
   try {
     const h = logHeads_(sh); v = sh.getDataRange().getValues();
     const fi = h.indexOf('파일'), ni = h.indexOf('번호'), ci = h.indexOf('회차'), di = h.indexOf('날짜');
@@ -550,7 +555,7 @@ function trpgNumberAll_() {
       sh.getRange(r + 1, 1, 1, h.length).setValues([v[r].concat(Array(Math.max(0, h.length - v[r].length)).fill('')).slice(0, h.length)]);
     });
     return todo.length;
-  } finally { lock.releaseLock(); }
+  } finally { if (own_) { LOCK_HELD_ = false; lock.releaseLock(); } }
 }
 
 /* ---------- 5. TRPG 아카이브에서 바로 받기 ----------
@@ -579,7 +584,7 @@ function trpgIn_(q) {
   const file = 'TRPG:' + id;
   // 1) 세션로그 한 줄
   const sh = SpreadsheetApp.openById(LOG_ID).getSheetByName('세션로그');
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);   // 통산 번호가 겹치지 않게
+  const own_ = !LOCK_HELD_, lock = own_ ? LockService.getScriptLock() : null; if (own_) { lock.waitLock(20000); LOCK_HELD_ = true; }   // 통산 번호가 겹치지 않게
   let at = -1;
   try {
   const h = logHeads_(sh), v = sh.getDataRange().getValues(), fi = h.indexOf('파일'), ni = h.indexOf('번호');
@@ -594,7 +599,7 @@ function trpgIn_(q) {
     if (ni >= 0 && !/^\d+$/.test(String(v[at][ni]).trim())) cur[ni] = nextNo_(v, ni);
     sh.getRange(at + 1, 1, 1, h.length).setValues([cur]);
   } else { row.번호 = ni >= 0 ? nextNo_(v, ni) : ''; sh.appendRow(rowFor_(h, row)); }
-  } finally { lock.releaseLock(); }
+  } finally { if (own_) { LOCK_HELD_ = false; lock.releaseLock(); } }
   // 2) 아카이브기록 (비공개)
   const t = trpgSheet_(), tv = t.getDataRange().getValues();
   const rec = [id, Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), str(q.room, 40), str(q.sess, 5), title, date, str(q.one, 200), str(q.ending, 400),
