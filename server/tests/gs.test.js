@@ -17,10 +17,12 @@ function makeEnv(opts = {}) {
       getDataRange: () => ({ getValues: () => sh.rows.map(r => r.slice()), getDisplayValues: () => sh.rows.map(r => r.map(x => String(x))) }),
       getRange: (r, c, nr, nc) => ({
         setValues: v => { for (let i = 0; i < v.length; i++) { while (sh.rows.length < r + i) sh.rows.push([]); for (let j = 0; j < v[i].length; j++) sh.rows[r - 1 + i][c - 1 + j] = v[i][j]; } return sh; },
+        setValue: x => { while (sh.rows.length < r) sh.rows.push([]); sh.rows[r - 1][c - 1] = x; return sh; },
         getValues: () => sh.rows.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc))
       }),
       appendRow: v => { sh.rows.push(v.slice()); return sh; },
       getLastRow: () => sh.rows.length,
+      getLastColumn: () => Math.max(0, ...sh.rows.map(r => r.length)),
       setFrozenRows: () => sh
     };
     return sh;
@@ -219,9 +221,22 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   ok('초기화 뒤 이름표(r…g1#1)는 새 기록으로 따로 쌓임', r3.ok && r3.added && env.books[env.LOG]['아카이브기록'].rows.length === 3);
   send({ id: 'rkpkpkpkp#2', kp: '나', pl: ['소금빵'], one: '대장이 키퍼', myPc: '' });
 
+  {
+    const lg = env.books[env.LOG]['세션로그'].rows, h = lg[0], col = k => h.indexOf(k), row = lg.find(r => r[col('파일')] === 'TRPG:rabcdefgh#1');
+    ok('방 세션은 옛 기록에 이어 다음 통산 번호를 받음 (1번 다음 → 2번)', String(row[col('번호')]) === '2', row);
+    ok('세션로그에 회차 칸이 생기고 "방 이름 N회차"가 적힘', h.includes('회차') && row[col('회차')] === '질긴 실험실 1회차', h);
+    const r2 = lg.find(r => r[col('파일')] === 'TRPG:rabcdefghg1#1');
+    ok('다음 세션은 그다음 번호 (3번), 다시 보내도 번호는 그대로', String(r2[col('번호')]) === '3' && String(row[col('번호')]) === '2');
+    // 예전에 번호 없이 들어온 줄 → 서고가 목록을 읽을 때 채움
+    const nr = h.map(() => ''); nr[col('파일')] = 'TRPG:roldoldol#5'; nr[col('날짜')] = '2026-11-28'; lg.push(nr);
+    env.books[env.LOG]['아카이브기록'].rows.push(['roldoldol#5', '', '옛 방', '5', '옛 세션', '2026-11-28', '한 줄', '', '[]', '[]', '', '']);
+    env.CacheService.getScriptCache().removeAll(['trpg_ss']);
+  }
   const pub = get(env, 'pa_pub').trpg, a = login(env, ADMIN).token, adm = post(env, { op: 'pa_get', token: a }).trpg;
   const one = L => L.find(x => x.key === 'rabcdefgh#1');
-  ok('방문객 목록: KP·PL 비움', pub.length === 3 && pub.every(x => !x.kp && !x.pl));
+  ok('예전에 번호 없던 방 세션도 다음 번호·회차를 채움', (() => { const lg = env.books[env.LOG]['세션로그'].rows, h = lg[0], r = lg.find(x => x[h.indexOf('파일')] === 'TRPG:roldoldol#5'); return String(r[h.indexOf('번호')]) === '5' && r[h.indexOf('회차')] === '옛 방 5회차'; })());
+  ok('목록에 통산 번호(no)와 회차(part)가 실림', adm.find(x => x.key === 'rabcdefgh#1').no === 2 && adm.find(x => x.key === 'rabcdefgh#1').part === '질긴 실험실 1회차');
+  ok('방문객 목록: KP·PL 비움', pub.length === 4 && pub.every(x => !x.kp && !x.pl));
   ok('방문객 목록: 한 줄 요약 속 닉네임을 가림', !/소금빵|달토끼/.test(JSON.stringify(pub)), pub.map(x => x.one));
   ok('방문객 목록: 결말·본문은 안 나감', !/생환|본문|편지/.test(JSON.stringify(pub)));
   ok('관리자 목록: 닉네임과 KP·PL 그대로', one(adm).kp === '달토끼' && one(adm).pl === '소금빵' && /소금빵/.test(adm.find(x => x.key === 'rkpkpkpkp#2').one) === false && one(adm).one === '고친 요약');
