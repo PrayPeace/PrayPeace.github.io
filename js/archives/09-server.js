@@ -2,20 +2,26 @@
  * js/archives/ 의 파일들은 index.html에서 번호 순서대로 읽는다 (예전 archives.js 한 파일을 나눈 것, 12-02).
  * 모두 같은 전역 공간을 쓰므로, 앞 파일의 const·let·function을 뒤 파일에서 그대로 쓴다. 읽는 순서를 바꾸지 말 것. */
 // ---------- 로그인 · 서버 (캐릭터 서고와 같은 앱 스크립트 웹 앱) ----------
-// 비밀번호는 로그인 때 한 번만 보내고, 웹 앱이 준 표(14일)만 이 기기에 둔다. 캐릭터 서고와 같은 주소라 같은 'tok' 칸을 함께 쓴다.
+// 비밀번호는 로그인 때 한 번만 보내고, 웹 앱이 준 표만 이 기기에 둔다 (친구 14일 localStorage, 관리자 12시간 sessionStorage). 캐릭터 서고와 같은 주소라 같은 'tok' 칸을 함께 쓴다.
 // 권한은 서버가 정한다: 관리자(쓰기) · 친구(읽기). 방문객은 공개 데이터 + 승인·공개된 것(pa_pub)만 본다.
 const LOG_URL = 'https://script.google.com/macros/s/AKfycbzDq0ROuPIsXvQ1wV1X5ilVRuhm6m3iM3-RxQpgiFIQVtbbSNO2tcJ4tidr4UPk9CDU3g/exec';
 const lsDel = k => {
   try {
     localStorage.removeItem(k);
   } catch {}
-};
-function tokObj() {
   try {
-    const t = JSON.parse(localStorage.getItem('tok') || 'null');
-    if (t && t.exp > Date.now()) return t;
-    lsDel('tok');
+    sessionStorage.removeItem(k);
   } catch {}
+};
+// 관리자 표는 sessionStorage(브라우저를 닫으면 사라짐, 서버에서도 12시간), 친구 표는 localStorage(14일). 12-02
+function tokObj() {
+  for (const st of ['sessionStorage', 'localStorage']) {
+    try {
+      const t = JSON.parse(window[st].getItem('tok') || 'null');
+      if (t && t.exp > Date.now()) return t;
+      if (t) window[st].removeItem('tok');
+    } catch {}
+  }
   return null;
 }
 const tok = () => tokObj()?.t || '';
@@ -46,24 +52,115 @@ saveFav = () => {
   store.set(role === 'admin' ? 'ofav' : 'fav', [...FAV]);
   if (role === 'admin') api('favset', { ids: [...FAV] }).catch(() => {});
 };
-// 작업함 검토 기록은 서버에 저장 (잠깐 모아서 한 번에)
-let rvTimer = null;
+// 작업함 검토 기록은 서버에 저장 (잠깐 모아서 한 번에). 12-02:
+//  · 화면 아래에 '저장 중… / ✔ 저장됨 / ⚠ 저장 못 함 [다시 시도]'를 보여 준다
+//  · 탭을 닫거나 다른 앱으로 가면 기다리지 않고 바로 보낸다 (keepalive)
+//  · 서버의 판 번호(RV_V)를 같이 보내서, 다른 탭·기기가 먼저 저장했으면 서버 것에 내 변경만 얹어 다시 보낸다 (덮어쓰기 방지)
+let rvTimer = null,
+  RV_V = null,
+  RV_BASE = {},
+  rvBusy = false,
+  rvAgain = false;
+function rvState(t, cls, retry) {
+  let e = $('#rvState');
+  if (!e) {
+    e = document.createElement('div');
+    e.id = 'rvState';
+    e.setAttribute('role', 'status');
+    e.className = 'rvstate';
+    document.body.appendChild(e);
+  }
+  e.className = 'rvstate ' + (cls || '');
+  e.innerHTML = esc(t) + (retry ? ' <button class="btn sm" data-rvretry>다시 시도</button>' : '');
+  e.hidden = !t;
+  const b = e.querySelector('[data-rvretry]');
+  if (b) b.onclick = () => rvSend();
+  if (cls === 'ok')
+    setTimeout(() => {
+      if (e.className.includes('ok')) e.hidden = true;
+    }, 2500);
+}
+// RV_BASE(마지막으로 서버와 맞춘 것)와 지금 RV를 비교해 내가 바꾼 칸만 뽑는다
+function rvDiff() {
+  const ch = {};
+  new Set([...Object.keys(RV), ...Object.keys(RV_BASE)]).forEach(k => {
+    if (JSON.stringify(RV[k]) !== JSON.stringify(RV_BASE[k])) ch[k] = RV[k] === undefined ? null : RV[k];
+  });
+  return ch;
+}
+async function rvSend(keep) {
+  clearTimeout(rvTimer);
+  rvTimer = null;
+  if (rvBusy) {
+    rvAgain = true;
+    return;
+  }
+  rvBusy = true;
+  rvState('작업함 저장 중…', 'busy');
+  try {
+    for (let i = 0; i < 3; i++) {
+      const sent = JSON.parse(JSON.stringify(RV));
+      const j = keep
+        ? await (await fetch(LOG_URL, { method: 'POST', keepalive: true, body: JSON.stringify({ op: 'pa_set', token: tok(), rv: sent, base: RV_V }) })).json()
+        : await api('pa_set', { rv: sent, base: RV_V });
+      if (j.ok) {
+        RV_V = j.v ?? RV_V;
+        RV_BASE = sent;
+        rvState('✔ 작업함 저장됨', 'ok');
+        break;
+      }
+      if (j.error === 'stale' && j.rv) {
+        // 다른 탭·기기가 먼저 저장함: 서버 것 위에 내 변경만 얹는다
+        const mine = rvDiff();
+        RV = { ...j.rv };
+        Object.entries(mine).forEach(([k, v]) => {
+          if (v === null) delete RV[k];
+          else RV[k] = v;
+        });
+        RV_BASE = j.rv;
+        RV_V = j.v;
+        if (typeof refreshInboxTabs === 'function' && $('#inbList')) {
+          refreshInboxTabs();
+          renderInbox();
+        }
+        continue;
+      }
+      rvState(j.error === 'big' ? '⚠ 작업함이 너무 커서 저장하지 못했어요' : '⚠ 작업함을 저장하지 못했어요. 다시 로그인해 주세요', 'err', j.error !== 'big');
+      break;
+    }
+  } catch {
+    rvState('⚠ 작업함을 저장하지 못했어요 (인터넷 연결)', 'err', true);
+  }
+  rvBusy = false;
+  if (rvAgain) {
+    rvAgain = false;
+    rvSend();
+  }
+}
 saveRV = () => {
   if (role !== 'admin' || !SERVER.priv) {
     toast('서버 자료를 아직 못 받아서 저장하지 않았어요');
     return;
   }
+  rvState('작업함 저장 대기…', 'busy');
   clearTimeout(rvTimer);
-  rvTimer = setTimeout(
-    () =>
-      api('pa_set', { rv: RV })
-        .then(j => {
-          if (!j.ok) toast('작업함을 서버에 저장하지 못했어요. 다시 로그인해 주세요');
-        })
-        .catch(() => toast('작업함을 서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요')),
-    600
-  );
+  rvTimer = setTimeout(() => rvSend(), 600);
 };
+// 탭을 닫거나 숨기면 기다리던 저장을 바로 보낸다
+const rvFlush = () => {
+  if (rvTimer) rvSend(true);
+};
+addEventListener('pagehide', rvFlush);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') rvFlush();
+});
+addEventListener('beforeunload', e => {
+  if (rvTimer || rvBusy) {
+    rvFlush();
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 // 공개 겹치기: 승인한 요약, 범위 안의 결말, 확정한 회차
 function overlayPub(o) {
   if (!o) return;
@@ -119,14 +216,42 @@ function overlayPriv(pv) {
 }
 // TRPG Archive 방에서 서고로 보낸 세션: 서버가 내준 목록을 세션·시나리오·회차·캐릭터(연대기)·발자취에 그대로 붙인다
 // 같은 세션을 다시 받으면 덮어쓰고, 결말·본문은 서버가 애초에 안 보낸다
+// TRPG Archive 방 ↔ 시나리오 연결: 관리자가 작업함 '방 ↔ 시나리오'에서 정한 것 (RV trpgsc:<방>, 서버가 방문객에게도 내줌)
+let TRPGSC = {},
+  TRPG_ROOMS = {},
+  LAST_TRPG = [];
+const trpgNk = t =>
+  String(t || '')
+    .replace(/^(CoC|UW|SG|TA)[\s_\-]*/i, '')
+    .replace(/\d+\s*회차|세션\s*\d+/g, '')
+    .replace(/[\s_\-·.,:!?~'"()\[\]]/g, '')
+    .toLowerCase();
+// 방 하나의 시나리오 찾기 (12-02): ① 관리자가 정한 연결 ② 예전에 이 방으로 만든 시나리오 ③ 이름이 같고 룰도 맞는 시나리오가 딱 하나일 때만.
+// 그 밖에는 방 이름으로 임시 시나리오를 만들고 unsure 표시 → 작업함 '방 ↔ 시나리오'에서 확인
+function trpgScenario(room, x) {
+  const fixed = Object.prototype.hasOwnProperty.call(TRPGSC, room),
+    set = TRPGSC[room];
+  if (fixed && set && scen[set]) return { sc: scen[set], how: 'set' };
+  let same = [];
+  if (!fixed) {
+    const mine = D.scenarios.find(v => v.trpgRoom === room && !v.trpgTemp);
+    if (mine) return { sc: mine, how: 'room' };
+    const want = trpgNk(x.room) || trpgNk(x.title);
+    same = want ? D.scenarios.filter(v => !v.trpgTemp && trpgNk(v.title) === want && (!x.rule || !v.rule || v.rule === x.rule)) : [];
+    if (same.length === 1) return { sc: same[0], how: 'title' };
+  }
+  let tmp = D.scenarios.find(v => v.id === 'sc-trpg-' + room);
+  if (!tmp) {
+    tmp = { id: 'sc-trpg-' + room, title: x.room || x.title, rule: x.rule || '기타', era: '', source: '', trpgRoom: room, trpgTemp: true };
+    D.scenarios.push(tmp);
+  }
+  return { sc: tmp, how: fixed ? 'set' : same.length > 1 ? 'many' : 'none' };
+}
+// TRPG Archive 방에서 서고로 보낸 세션을 세션·시나리오·회차·캐릭터에 붙인다.
+// 같은 세션이 이미 정적 기록에 있으면(번호가 같거나 trpgKey가 같음) 새로 만들지 않고 그 기록에 이어 붙인다 (두 번 보이지 않게, 12-02)
 function mergeTrpg(list) {
   if (!Array.isArray(list) || !list.length) return;
-  const nk = t =>
-    String(t || '')
-      .replace(/^(CoC|UW|SG|TA)[\s_\-]*/i, '')
-      .replace(/\d+\s*회차|세션\s*\d+/g, '')
-      .replace(/[\s_\-·.,:!?~'"()\[\]]/g, '')
-      .toLowerCase();
+  LAST_TRPG = list;
   const byName = n => {
     n = String(n || '').trim();
     if (!n) return null;
@@ -139,18 +264,32 @@ function mergeTrpg(list) {
       )?.id || null
     );
   };
+  TRPG_ROOMS = {};
   list.forEach(x => {
     const room = String(x.key).split('#')[0],
       id = 'trpg-' + String(x.key).replace(/[^a-z0-9]/g, '-');
-    const want = nk(x.room) || nk(x.title);
-    let sc = D.scenarios.find(v => v.trpgRoom === room) || D.scenarios.find(v => nk(v.title) === want);
-    if (!sc) {
-      sc = { id: 'sc-trpg-' + room, title: x.room || x.title, rule: x.rule || '기타', era: '', source: '', trpgRoom: room };
-      D.scenarios.push(sc);
+    // ① 정적 기록에 이미 있는 세션이면 그 기록에 이어 붙임
+    const old = D.sessions.find(v => !v.trpgOnly && (v.trpgKey === x.key || (x.no != null && v.no === x.no && !String(v.id).startsWith('trpg-'))));
+    if (old) {
+      old.trpgKey = x.key;
+      old.trpg = { room: x.room, kp: x.kp || '', pl: x.pl || '' };
+      if (!old.summary && x.one) old.summary = { text: x.one, status: 'approved' };
+      if (!old.date && x.date) old.date = { v: x.date, prec: 'day', sure: true, src: 'TRPG Archive 기록' };
+      const dup = D.sessions.findIndex(v => v.id === id);
+      if (dup >= 0) D.sessions.splice(dup, 1);
+      (TRPG_ROOMS[room] = TRPG_ROOMS[room] || { room, name: x.room || x.title, rule: x.rule, n: 0, how: 'static', sc: old.scenarioId }).n++;
+      return;
     }
+    const found = trpgScenario(room, x),
+      sc = found.sc;
+    (TRPG_ROOMS[room] = TRPG_ROOMS[room] || { room, name: x.room || x.title, rule: x.rule, n: 0, how: found.how, sc: sc.id }).n++;
     const ptid = 'pt-trpg-' + room;
-    if (!D.playthroughs.find(p => p.id === ptid))
-      D.playthroughs.push({ id: ptid, scenarioId: sc.id, status: '미확인', by: 'AI 추정', note: 'TRPG Archive 방 기록' });
+    let pt = D.playthroughs.find(p => p.id === ptid);
+    if (!pt) {
+      pt = { id: ptid, scenarioId: sc.id, status: '미확인', by: 'AI 추정', note: 'TRPG Archive 방 기록' };
+      D.playthroughs.push(pt);
+    }
+    pt.scenarioId = sc.id;
     const pcs = String(x.pc || '')
       .split(/[,，]/)
       .map(n => n.trim())
@@ -170,16 +309,20 @@ function mergeTrpg(list) {
       hasSource: true,
       summary: x.one ? { text: x.one, status: 'approved' } : null,
       trpgKey: x.key,
+      trpgOnly: true,
       trpg: { room: x.room, kp: x.kp || '', pl: x.pl || '' }
     };
     const i = D.sessions.findIndex(v => v.id === id);
     if (i >= 0) D.sessions[i] = ses;
     else D.sessions.push(ses);
   });
+  // 연결이 바뀌어 아무 세션도 가리키지 않게 된 임시 시나리오는 지움
+  D.scenarios = D.scenarios.filter(v => !v.trpgTemp || D.sessions.some(s => s.scenarioId === v.id));
   idx();
   D.sessions.forEach(s => {
     if (s.trpgKey) byId['TRPG:' + s.trpgKey] = s;
   });
+
 }
 async function syncServer() {
   try {
@@ -193,6 +336,7 @@ async function syncServer() {
     try {
       const j = await (await fetch(LOG_URL + '?op=pa_pub')).json();
       if (j.ok) {
+        TRPGSC = j.trpgsc || {};
         mergeTrpg(j.trpg);
         overlayPub(j);
         SERVER.pub = true;
@@ -211,8 +355,11 @@ async function syncServer() {
     if (role === 'admin') {
       const g = await api('pa_get');
       if (g.ok) {
-        mergeTrpg(g.trpg);
         RV = g.rv || {};
+        RV_BASE = JSON.parse(JSON.stringify(RV));
+        RV_V = g.v ?? null;
+        TRPGSC = trpgscFromRV();
+        mergeTrpg(g.trpg);
         overlayPriv(g.priv);
         SERVER.priv = true;
       }
@@ -224,6 +371,7 @@ async function syncServer() {
     } else {
       const v = await api('pa_view');
       if (v.ok) {
+        TRPGSC = v.trpgsc || {};
         mergeTrpg(v.trpg);
         overlayPub(v);
         SERVER.pub = true;
@@ -235,6 +383,13 @@ async function syncServer() {
     toast('서버에 닿지 못했어요. 공개 자료로 보여 드려요');
   }
   render();
+}
+function trpgscFromRV() {
+  const o = {};
+  Object.keys(RV).forEach(k => {
+    if (k.startsWith('trpgsc:') && RV[k]?.st === 'ok') o[k.slice(7)] = RV[k].sc || '';
+  });
+  return o;
 }
 // 대표 그림: 웹 앱 COVER (경로는 캐릭터 서고 기준 img/...)
 function applyCovers(m) {
@@ -274,7 +429,11 @@ async function login(pw) {
       $('#pwmsg').textContent = j.error === 'locked' ? '여러 번 틀려서 15분 동안 잠겼어요.' : '비밀번호가 맞지 않아요.';
       return;
     }
-    store.set('tok', { t: j.token, exp: j.exp, role: j.role });
+    const tv = JSON.stringify({ t: j.token, exp: j.exp, role: j.role });
+    lsDel('tok');
+    try {
+      (j.role === 'admin' ? sessionStorage : localStorage).setItem('tok', tv);
+    } catch {}
     $('#pw').value = '';
     $('#loginDlg').close();
     toast(j.role === 'admin' ? '관리자로 들어왔어요' : '친구로 들어왔어요');

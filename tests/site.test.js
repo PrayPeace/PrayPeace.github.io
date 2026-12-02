@@ -18,12 +18,13 @@ async function serve(ctx){
   await ctx.route(/script\.google\.com/,r=>webapp(r));
 }
 // 웹 앱 흉내: 실제 서버 대신 같은 모양의 답을 준다
-const WA={rv:{'sum:s-130':{st:'ok',pub:'승인된 요약 시험'}},calls:[],cover:{},picks:[]};
+const TRPG_LIST=[{key:'rv1v1azvd#2',room:'질긴 결속',sess:2,title:'CoC 질긴 결속',date:'2026-11-27',one:'방에서 온 한 줄 요약 시험',no:null,rule:'CoC',pc:'루시',kp:'',pl:''},{key:'rdupdupdu#4',room:'옛 기록 방',sess:4,title:'번호가 같은 세션',date:'2022-01-01',one:'겹침 시험',no:130,rule:'CoC',pc:'',kp:'',pl:''},{key:'rv1v1azvd#1',room:'질긴 결속',sess:1,title:'질긴 결속 1회차',date:'2026-11-19',one:'첫 회차 한 줄',no:null,rule:'CoC',pc:'루시',kp:'',pl:''}];
+const WA={v:0,sets:0,rv:{'sum:s-130':{st:'ok',pub:'승인된 요약 시험'}},calls:[],cover:{},picks:[]};
 function webapp(route){
   const u=new URL(route.request().url()), j=o=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(o)});
   if(route.request().method()==='GET'){const op=u.searchParams.get('op');
     if(op==='covers')return j({ok:true,cover:WA.cover,picks:WA.picks});
-    if(op==='pa_pub')return j({ok:true,trpg:[{key:'rv1v1azvd#2',room:'질긴 결속',sess:2,title:'CoC 질긴 결속',date:'2026-11-27',one:'방에서 온 한 줄 요약 시험',no:null,rule:'CoC',pc:'루시',kp:'',pl:''},{key:'rv1v1azvd#1',room:'질긴 결속',sess:1,title:'질긴 결속 1회차',date:'2026-11-19',one:'첫 회차 한 줄',no:null,rule:'CoC',pc:'루시',kp:'',pl:''}],sum:{'s-130':'승인된 요약 시험'},end:{},pt:{'pt-angel-1':{status:'완주',endedAt:'2022-10-10'}},rev:{},sc:{'sc-angel':{owned:true,wish:false,prep:false}},rate:{'pt-angel-1':{work:4,play:5}},mem:{'m-001':{sessionId:'s-130',kind:'dice',who:'세켈 콜트레인',text:'공개 추억 시험'}}});
+    if(op==='pa_pub')return j({ok:true,trpg:TRPG_LIST,sum:{'s-130':'승인된 요약 시험'},end:{},pt:{'pt-angel-1':{status:'완주',endedAt:'2022-10-10'}},rev:{},sc:{'sc-angel':{owned:true,wish:false,prep:false}},rate:{'pt-angel-1':{work:4,play:5}},mem:{'m-001':{sessionId:'s-130',kind:'dice',who:'세켈 콜트레인',text:'공개 추억 시험'}}});
     return j({ok:false})}
   const q=JSON.parse(route.request().postData()||'{}');WA.calls.push(q.op);
   if(q.op==='login')return j(q.pw==='admin'?{ok:true,token:'T',exp:Date.now()+1e9,role:'admin'}:q.pw==='friend'?{ok:true,token:'F',exp:Date.now()+1e9,role:'friend'}:{ok:false});
@@ -33,8 +34,8 @@ function webapp(route){
   if(q.op==='fav')return j({ok:true,fav:['coc-017']});
   if(q.op==='pa_view')return j({ok:true,sum:{'s-130':'승인된 요약 시험'},end:{'s-130':'친구 결말 시험'},pt:{},rev:{},mem:{'m-001':{sessionId:'s-130',kind:'dice',who:'',text:'공개 추억 시험'},'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험'},'trpg-x-0':{sessionId:'TRPG:x#2',title:'CoC 시험 방 · 세션 2',kind:'quote',who:'',text:'방에서 온 명대사 시험'}}});
   if(role!=='admin')return j({ok:false,error:'role'});
-  if(q.op==='pa_get')return j({ok:true,rv:WA.rv,priv:{sessions:{'s-130':{summary:{text:'초안 요약 시험',status:'draft',by:'AI'},ending:{text:'비공개 결말 시험',status:'draft',vis:'비공개'},notes:'관리 메모 시험'}},playthroughs:{},memories:{'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험',friends:true},'m-003':{sessionId:'s-130',kind:'quote',who:'세켈 콜트레인',text:'대사 후보 시험',friends:false}}}});
-  if(q.op==='pa_set'){WA.rv=q.rv;return j({ok:true})}
+  if(q.op==='pa_get')return j({ok:true,trpg:TRPG_LIST,v:WA.v,rv:WA.rv,priv:{sessions:{'s-130':{summary:{text:'초안 요약 시험',status:'draft',by:'AI'},ending:{text:'비공개 결말 시험',status:'draft',vis:'비공개'},notes:'관리 메모 시험'}},playthroughs:{},memories:{'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험',friends:true},'m-003':{sessionId:'s-130',kind:'quote',who:'세켈 콜트레인',text:'대사 후보 시험',friends:false}}}});
+  if(q.op==='pa_set'){WA.sets++;if(q.base!=null&&q.base!==WA.v)return j({ok:false,error:'stale',rv:WA.rv,v:WA.v});WA.rv=q.rv;WA.v++;return j({ok:true,v:WA.v})}
   if(q.op==='trpg_key')return j(role==='admin'?{ok:true,key:'KEYNOW123'}:{ok:false,error:'role'});
   if(q.op==='pickset'){WA.picks=q.ids;return j({ok:true,picks:q.ids})}
   if(q.op==='coverset'){WA.cover[q.id]=q.src;return j({ok:true,cover:WA.cover})}
@@ -134,25 +135,36 @@ function webapp(route){
   ok('로그아웃',(await p.textContent('#loginBtn')).includes('로그인')&&!(await p.evaluate(()=>localStorage.getItem('tok'))));
   // 관리자 로그인
   await p.click('#loginBtn'); await p.fill('#pw','admin'); await Promise.all([p.waitForNavigation(),p.click('#loginForm [type=submit]')]); await p.waitForSelector('main#view > *'); await p.waitForTimeout(500);
+  ok('관리자 표는 브라우저를 닫으면 사라지는 곳(sessionStorage)에만',await p.evaluate(()=>!!sessionStorage.getItem('tok')&&!localStorage.getItem('tok')));
   ok('관리자 메뉴 보임',await p.$$eval('nav.menu a[data-admin]',a=>a.every(x=>!x.hidden)));
   await go('s-130'); await p.waitForTimeout(200); const a130=await text(); ok('관리자: 초안·관리 메모 보임',a130.includes('초안 요약 시험')&&a130.includes('관리 메모 시험'));
   await go('inbox'); await p.waitForTimeout(300); ok('관리자: 작업함 열림',(await p.$$('[data-inbtab]')).length>0);
   await p.click('[data-inbtab="end"]'); await p.waitForTimeout(100); await p.click('[data-inbsel="end:s-130"]'); await p.selectOption('#inbVis','친구'); await p.click('[data-inbact="approve"]'); await p.waitForTimeout(1000);
+  {const st=await p.evaluate(()=>{const e=document.getElementById('rvState');return e&&!e.hidden?e.textContent:''}); ok('작업함 저장 상태가 화면에 보임',/저장됨|저장 중/.test(st),st)}
   ok('관리자: 승인이 서버에 저장됨',WA.rv['end:s-130']&&WA.rv['end:s-130'].vis==='친구'&&WA.rv['sum:s-130']);
+  WA.rv={...WA.rv,'sc:sc-other-tab':{owned:true}}; WA.v+=1;   // 다른 탭이 그사이 저장함
   await p.click('[data-inbtab="scene"]'); await p.waitForTimeout(100); await p.click('[data-inbsel="mem:m-002"]');
   ok('관리자: 친구 장면은 친구 범위만',(await p.$$eval('#inbVis option',o=>o.map(x=>x.value))).join()==='친구');
   await p.fill('#inbText','고친 추억 시험'); await p.click('[data-inbact="approve"]'); await p.waitForTimeout(900);
   ok('관리자: 추억 승인 저장',WA.rv['mem:m-002']&&WA.rv['mem:m-002'].st==='ok'&&WA.rv['mem:m-002'].vis==='친구'&&WA.rv['mem:m-002'].text==='고친 추억 시험');
+  await p.evaluate(()=>{RV['sc:sc-flush']={owned:true};saveRV();dispatchEvent(new Event('pagehide'))}); await p.waitForTimeout(250);
+  ok('탭을 닫으면 기다리지 않고 바로 저장 (600ms 안)',!!WA.rv['sc:sc-flush']);
+  ok('다른 탭이 먼저 저장해도 덮지 않고 합침 (두 쪽 변경이 모두 남음)',WA.rv['sc:sc-other-tab']&&WA.rv['mem:m-002']&&WA.rv['end:s-130'],JSON.stringify(Object.keys(WA.rv)));
   await go('memory'); await p.waitForTimeout(400); {const t=await text(); ok('관리자: 승인한 것만 추억관에',t.includes('고친 추억 시험')&&!t.includes('대사 후보 시험'))}
   await go('sc-yeolgae'); await p.check('[data-scmark="wish"]'); await p.waitForTimeout(900); ok('관리자: 하고 싶음 저장',WA.rv['sc:sc-yeolgae']&&WA.rv['sc:sc-yeolgae'].wish===true);
   await p.fill('#scmemo','개변 시험'); await p.click('[data-scmemo]'); await p.selectOption('[data-rate="pt-yeolgae-1"][data-k="work"]','3'); await p.waitForTimeout(900);
   ok('관리자: 개변 메모·평점 저장',WA.rv['sc:sc-yeolgae'].memo==='개변 시험'&&WA.rv['rate:pt-yeolgae-1'].work===3);
   await go('check'); await p.waitForTimeout(300); {const v=await p.inputValue('#trpgCode'); ok('점검: 지금 쓰는 연결 코드가 바로 보임',v.endsWith('#KEYNOW123'))}
+  {const d=await p.evaluate(()=>({dup:D.sessions.filter(s=>s.trpgKey==='rdupdupdu#4').map(s=>s.id),n130:D.sessions.filter(s=>s.no===130).length})); ok('같은 번호의 방 세션은 기존 기록에 붙고 두 번 안 보임',d.dup.join()==='s-130'&&d.n130===1,JSON.stringify(d))}
+  await go('inbox'); await p.waitForTimeout(200); await p.click('[data-inbtab="link"]'); await p.waitForTimeout(100);
+  {const t=await p.textContent('#inbList'); ok('작업함: 방 ↔ 시나리오 목록에 방이 뜸',t.includes('질긴 결속'),t.slice(0,200))}
+  await p.click('[data-inbsel="trpgsc:rv1v1azvd"]'); await p.selectOption('#inbSc','sc-angel'); await p.click('[data-inbact="approve"]'); await p.waitForTimeout(900);
+  {const d=await p.evaluate(()=>({sc:byId['trpg-rv1v1azvd-2']&&byId['trpg-rv1v1azvd-2'].scenarioId,tmp:!!D.scenarios.find(v=>v.id==='sc-trpg-rv1v1azvd')})); ok('작업함: 방을 시나리오에 연결하면 저장되고 세션이 그 시나리오로 옮김(임시 시나리오는 사라짐)',WA.rv['trpgsc:rv1v1azvd']&&WA.rv['trpgsc:rv1v1azvd'].sc==='sc-angel'&&d.sc==='sc-angel'&&!d.tmp,JSON.stringify(d))}
   await go('coc-044'); await p.click('[data-pick="coc-044"]'); await p.waitForTimeout(300); ok('관리자: 첫 화면 추천 저장',WA.picks.includes('coc-044'));
   await p.click('.cd img.portrait'); await p.waitForTimeout(150); await p.click('[data-lb="1"]'); await p.click('#lbCover'); await p.waitForTimeout(300); ok('관리자: 대표 그림 저장',!!WA.cover['coc-044']); await p.keyboard.press('Escape');
   await go(''); ok('추천이 처음 화면에',(await p.textContent('.picks')).includes('서고지기의 추천'));
   ok('관리자 즐겨찾기는 서버 것(ofav)',(await p.evaluate(()=>localStorage.getItem('ofav'))).includes('coc-017'));
-  await p.evaluate(()=>localStorage.removeItem('tok'));
+  await p.evaluate(()=>{localStorage.removeItem('tok');sessionStorage.removeItem('tok')});
   // 휴대폰 폭
   for(const w of [390,360]){const m=await b.newContext({viewport:{width:w,height:800}});await serve(m);const mp=await m.newPage();mp.on('pageerror',e=>errs.push(w+':'+e.message));
     for(const h of ['','sessions','characters','coc-044','memory','journey','s-195-3','scenarios','player','sc-masks']){await mp.goto(HOST+'/'+(h?'#'+h:''));await mp.waitForSelector('main#view > *');await mp.waitForTimeout(100);

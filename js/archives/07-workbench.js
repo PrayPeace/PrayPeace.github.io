@@ -51,6 +51,17 @@ function inbItems(tab) {
         st: memState(m)
       };
     });
+  if (tab === 'link')
+    return Object.values(TRPG_ROOMS).map(r => {
+      const set = RV['trpgsc:' + r.room];
+      return {
+        key: 'trpgsc:' + r.room,
+        r,
+        title: r.name || r.room,
+        sub: `TRPG Archive 방 · 세션 ${r.n}개 · ${set?.st === 'ok' ? '확인함' : { room: '이 방으로 만든 시나리오', title: '이름이 같은 시나리오(자동)', many: '이름이 같은 시나리오가 여럿', none: '맞는 시나리오 없음', static: '기존 기록에 붙음' }[r.how] || ''}`,
+        st: set?.st === 'ok' || r.how === 'static' || r.how === 'room' ? 'ok' : 'draft'
+      };
+    });
   return [];
 }
 const inbWait = x => ['draft', 'fix', 'hold'].includes(x.st);
@@ -66,7 +77,8 @@ function inboxView() {
     ['end', '결말·진상'],
     ['pt', '회차 상태'],
     ['rev', '개인 후기'],
-    ['scene', '명장면 후보']
+    ['scene', '명장면 후보'],
+    ['link', '방 ↔ 시나리오']
   ];
   return `<div class="pagehead"><h2>INBOX<span>관리자 작업함</span></h2><p>왼쪽에서 고르고 오른쪽에서 고쳐요. 쓰던 글은 바로 임시 저장돼서 다른 항목을 승인해도 사라지지 않아요. 승인한 글을 고치면 다시 승인해야 하고, 그동안 방문객은 예전에 승인한 글을 봐요.</p></div>
 <div class="tabs" role="tablist">${tabs
@@ -153,6 +165,16 @@ function renderInbEditor() {
   } else if (INB.tab === 'rev') {
     const rv = RV[x.key];
     el.innerHTML = `${head}<p style="white-space:pre-line">${esc(rv.text)}</p><p class="locked">후기는 <a href="#${x.p.scenarioId}">시나리오 상세</a>의 회차에서 고쳐요.</p>${nav}`;
+  } else if (INB.tab === 'link') {
+    const r = x.r,
+      cur = RV[x.key]?.st === 'ok' ? RV[x.key].sc || '' : r.sc;
+    const opts = D.scenarios
+      .filter(v => !v.trpgTemp)
+      .slice()
+      .sort((a, b) => (a.rule === r.rule ? 0 : 1) - (b.rule === r.rule ? 0 : 1) || a.title.localeCompare(b.title, 'ko'));
+    el.innerHTML = `${head}<p class="locked">TRPG Archive 방 "${esc(r.name || r.room)}"(${esc(r.rule || '룰 모름')})에서 온 세션 ${r.n}개가 어느 시나리오의 기록인지 정해요. 이름만으로는 룰·판본이 다른 같은 이름 시나리오를 구별하지 못해서, 확실하지 않으면 여기서 확인해요.</p>
+  <div class="row-actions"><label class="locked" for="inbSc">시나리오</label><select class="inp" id="inbSc" style="max-width:420px"><option value="">새 시나리오로 따로 두기 (방 이름)</option>${opts.map(v => `<option value="${esc(v.id)}"${v.id === cur ? ' selected' : ''}>${esc(v.title)} · ${esc(v.rule || '')}</option>`).join('')}</select>
+  <button class="btn gilt" data-inbact="approve">이 연결로 확정하고 다음 ›</button>${RV[x.key] ? '<button class="btn" data-inbact="restore">자동으로 되돌리기</button>' : ''}</div>${nav}`;
   } else if (INB.tab === 'scene') {
     const m = x.m,
       cur = DR[x.key] ?? memText(m),
@@ -238,6 +260,12 @@ function inbAct(a) {
     delete DR[k];
     saveDR();
     toast(a === 'approve' ? `추억관에 "${RV[k].vis}" 범위로 걸었어요` : a === 'restore' ? '처음 상태로 되돌렸어요' : '처리했어요');
+  } else if (type === 'trpgsc') {
+    if (a === 'restore') delete RV[k];
+    else RV[k] = { st: 'ok', sc: $('#inbSc').value };
+    TRPGSC = trpgscFromRV();
+    mergeTrpg(LAST_TRPG);
+    toast(a === 'restore' ? '자동 연결로 되돌렸어요' : RV[k].sc ? '시나리오 연결을 확정했어요' : '새 시나리오로 따로 두기로 했어요');
   } else if (type === 'pt') {
     if (a === 'restore') delete RV[k];
     else RV[k] = { status: $('#inbPt').value, endedAt: $('#inbEndAt').value || null };
