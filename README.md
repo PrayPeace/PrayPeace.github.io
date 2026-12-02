@@ -8,7 +8,7 @@ EX LIBRIS · EST. 2021 — 수많은 세계, 수많은 삶, 그리고 우리가 
 
 | 경로 | 내용 |
 |------|------|
-| `index.html` · `css/archives.css` · `js/archives.js` | 서고 화면 (처음 · SESSION · CHARACTER · SCENARIO · MEMORY · 발자취) |
+| `index.html` · `css/archives.css` · `js/archives/*.js` (번호 순서대로 읽음) | 서고 화면 (처음 · SESSION · CHARACTER · SCENARIO · MEMORY · 발자취) |
 | `dice.html` | Oracle Dice — AI 세션용 주사위. 캐릭터 상세의 "판정 굴리기"로 판정을 넘겨받음 |
 | `data/*.json` | **공개 데이터만.** `tools/build_public.py`가 비공개 원본에서 허용한 칸만 골라 만든다 |
 | `tools/check_public.py` | 공개 데이터 검사(허용 칸 · 모양 · 참조 · 날짜 · 비공개 글 대조, `--nicknames`로 친구 닉네임 검사). 실패하면 배포하지 않음 |
