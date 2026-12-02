@@ -801,7 +801,7 @@ function mergeTrpg(list){
     const ptid='pt-trpg-'+room;
     if(!D.playthroughs.find(p=>p.id===ptid))D.playthroughs.push({id:ptid,scenarioId:sc.id,status:'미확인',by:'AI 추정',note:'TRPG Archive 방 기록'});
     const pcs=String(x.pc||'').split(/[,，]/).map(n=>n.trim()).filter(Boolean).map(n=>byName(n)||{name:n});
-    const ses={id,no:x.no??null,title:x.title||((x.room||'')+' '+x.sess+'회차'),scenarioId:sc.id,playthroughId:ptid,part:x.sess||null,rule:x.rule||sc.rule,role:'PL',pcs,
+    const ses={id,no:x.no??null,title:x.title||((x.room||'')+' '+x.sess+'회차'),scenarioId:sc.id,playthroughId:ptid,part:x.sess||null,rule:x.rule||sc.rule,role:x.mine==='KP'?'KP':'PL',pcs,
       date:x.date?{v:x.date,prec:'day',sure:true,src:'TRPG Archive 기록'}:null,hasSource:true,summary:x.one?{text:x.one,status:'approved'}:null,trpgKey:x.key,trpg:{room:x.room,kp:x.kp||'',pl:x.pl||''}};
     const i=D.sessions.findIndex(v=>v.id===id); if(i>=0)D.sessions[i]=ses; else D.sessions.push(ses);
   });
