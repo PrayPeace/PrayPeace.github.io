@@ -67,12 +67,16 @@ function makeEnv(opts = {}) {
         makeCopy(n, folder) { const f = fileObj(n, now); folder.files.push(f); return f; } });
       const folderObj = name => { const fo = { name, files: [], getFiles: () => iter(fo.files.filter(f => !f.trashed)), createFile: (n, body) => { const f = fileObj(n, now); f.body = body; fo.files.push(f); return f; } }; drive.folders.push(fo); return fo; };
       drive.reads = 0;
-      const priv = () => { const f = fileObj('praypeace-archives-private.json', 0); const g = f.getBlob; f.getBlob = () => { drive.reads++; return g(); }; return f; };
-      return { drive, getFilesByName: n => iter(n === 'praypeace-archives-source.json' ? (opts.srcFile ? [fileObj(n, 0)] : []) : opts.privFile ? [priv()] : []),
+      const mine = f => { f.getOwner = () => ({ getEmail: () => 'me@gmail.com' }); return f; };
+      const priv = () => { const f = mine(fileObj('praypeace-archives-private.json', 0)); f.getLastUpdated = () => new Date(1000); const g = f.getBlob; f.getBlob = () => { drive.reads++; return g(); }; return f; };
+      // 남이 공유해 준 옛 사본: 더 최근이어도 쓰면 안 됨
+      const other = () => { const f = fileObj('praypeace-archives-private.json', 0); f.getOwner = () => ({ getEmail: () => 'old@gmail.com' }); f.getLastUpdated = () => new Date(9e12); f.getBlob = () => ({ getDataAsString: () => '{"sessions":{"WRONG":{}}}' }); return f; };
+      return { drive, getFilesByName: n => iter(n === 'praypeace-archives-source.json' ? (opts.srcFile ? [mine(fileObj(n, 0))] : []) : opts.privFile ? [other(), priv()] : []),
         getFoldersByName: n => iter(drive.folders.filter(f => f.name === n)), createFolder: n => folderObj(n),
-        getFileById: id => { if (opts.privFile && id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') { drive.byId = (drive.byId || 0) + 1; return priv(); } if (id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') throw new Error('파일 없음'); return fileObj('file:' + id, 0); } };
+        getFileById: id => fileObj('file:' + id, 0) };
     })(),
     Logger: { log: () => {} },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'me@gmail.com' }) },
     Date: class extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } },
     console
   };
@@ -272,7 +276,7 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   const r0 = env.DriveApp.drive.reads, p1 = get(env, 'pa_pub'), r1 = env.DriveApp.drive.reads;
   get(env, 'pa_pub'); post(env, { op: 'pa_view', token: login(env, FRIEND).token }); post(env, { op: 'pa_get', token: a });
   const r2 = env.DriveApp.drive.reads;
-  ok('비공개 원본은 파일 ID로 바로 엶 (이름으로 드라이브를 뒤지지 않음)', env.DriveApp.drive.byId >= 1);
+  ok('비공개 원본은 내 것 중 가장 최근 것 (남이 공유해 준 더 최근 사본은 건너뜀)', p1.end['s-1'] && !JSON.stringify(post(env, { op: 'pa_get', token: a }).priv).includes('WRONG'));
   ok('큰 비공개 원본(100KB 넘음)도 캐시에 나눠 담아, 다음 요청부터 드라이브를 다시 안 읽음', p1.end['s-1'] && r1 - r0 === 1 && r2 === r1, { r0, r1, r2, size: JSON.stringify(big).length });
   const before = JSON.stringify(get(env, 'pa_pub').end);
   post(env, { op: 'pa_set', token: a, rv: { 'end:s-1': { st: 'ok', vis: '공개' }, 'end:s-2': { st: 'ok', vis: '공개' } } });

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """비공개 원본(source/ 폴더의 json들)을 드라이브 파일 하나로 묶거나 푼다. 깃허브에 올리지 않는다.
 
-2026-12-02부터 비공개 원본의 **유일한 원본은 대장 드라이브(wjdvuddb@gmail.com)의 `praypeace-archives-source.json`**이다.
+2026-12-02부터 비공개 원본의 **유일한 원본은 대장 드라이브(wjdvuddb@gmail.com)의 `praypeace-archives-source.json`(같은 이름이 여럿이면 가장 최근 것)**이다.
 (예전에는 Claude 프로젝트 zip에도 있었지만 이제 쓰지 않는다. 고칠 때마다 zip을 새로 올릴 필요가 없다.)
 
   python3 tools/source_bundle.py unpack <드라이브에서 받은 source.json> <폴더>   # 고치기 전에 풀기
@@ -11,7 +11,8 @@
   1) 드라이브에서 praypeace-archives-source.json 받기 → unpack
   2) 폴더의 json 고치기 → build_public.py → check_public.py → PR (공개 데이터)
   3) build_private.py로 praypeace-archives-private.json 만들기 (서고 서버가 읽는 관리자 묶음)
-  4) pack → 두 파일 모두 드라이브의 **같은 파일에 덮어쓰기** (새 파일로 올리면 ID가 바뀌어 서버가 옛 파일을 봄)
+  4) pack → 두 파일 모두 드라이브(wjdvuddb@gmail.com)에 **같은 이름으로 새로 올리고**, 예전 것은 휴지통으로
+     (Claude의 드라이브 연결은 남이 만든 파일 내용을 덮어쓰지 못한다. 서버와 이 도구는 같은 이름 중 '내 것'의 가장 최근 파일을 쓴다)
 서고 서버가 매주 두 파일의 사본을 드라이브 '서고 백업' 폴더에 남긴다(최근 8개).
 """
 import json, os, sys, datetime

@@ -3,7 +3,7 @@
 
   python3 tools/build_private.py <원본 폴더> <출력 파일>
 
-출력 파일은 대장 드라이브의 'praypeace-archives-private.json'에 덮어쓴다(같은 파일, 서버가 파일 ID로 엶). 원본 폴더는 tools/source_bundle.py로 드라이브의 praypeace-archives-source.json에서 푼다.
+출력 파일은 대장 드라이브에 'praypeace-archives-private.json' 이름으로 새로 올리고 예전 것은 휴지통으로(서버는 같은 이름 중 내 것의 가장 최근 파일을 읽음). 원본 폴더는 tools/source_bundle.py로 드라이브의 praypeace-archives-source.json에서 푼다.
 웹 앱(pa_get)이 관리자에게만 이 내용을 준다. 요약·결말 초안, 관리 메모, 회차 메모가 들어 있다.
 """
 import json, os, sys
