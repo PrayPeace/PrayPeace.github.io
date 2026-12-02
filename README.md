@@ -13,6 +13,7 @@ EX LIBRIS · EST. 2021 — 수많은 세계, 수많은 삶, 그리고 우리가 
 | `data/*.json` | **공개 데이터만.** `tools/build_public.py`가 비공개 원본에서 허용한 칸만 골라 만든다 |
 | `tools/check_public.py` | 공개 데이터 검사(허용 칸 · 모양 · 참조 · 날짜 · 비공개 글 대조, `--nicknames`로 친구 닉네임 검사). 실패하면 배포하지 않음 |
 | `tools/import_list.py` | 세션 목록 표(CSV) → 비공개 원본에 빠진 세션·시나리오·회차를 채움. 손으로 다듬은 기록은 건드리지 않음 |
+| `tools/source_bundle.py` | 비공개 원본(source/ json들)을 드라이브 파일 `praypeace-archives-source.json` 하나로 묶고 풂. **12-02부터 비공개 원본의 유일한 원본은 이 드라이브 파일**(프로젝트 zip은 안 씀) |
 | `tools/build_private.py` | 비공개 원본 → 관리자 작업함용 묶음. 대장 드라이브에 `praypeace-archives-private.json`으로 올림(저장소에 안 둠) |
 | 로그인 | 캐릭터 서고와 같은 앱 스크립트 웹 앱. 친구(읽기) · 관리자(쓰기)는 서버가 정함. 작업함 승인은 서버에 저장되고, 방문객은 `?op=pa_pub`로 승인·공개된 것만 받음 |
 | `server/서고_자동반영.gs` · `server/tests/gs.test.js` | **서고 서버**(앱 스크립트 웹 앱) 코드와 시험. 고치는 법은 `server/README.md`. 배포는 Character_Archive의 "서고 스크립트 배포"가 이 파일을 가져가서 함 (12-02 옮김) |

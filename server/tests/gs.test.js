@@ -68,7 +68,7 @@ function makeEnv(opts = {}) {
       const folderObj = name => { const fo = { name, files: [], getFiles: () => iter(fo.files.filter(f => !f.trashed)), createFile: (n, body) => { const f = fileObj(n, now); f.body = body; fo.files.push(f); return f; } }; drive.folders.push(fo); return fo; };
       drive.reads = 0;
       const priv = () => { const f = fileObj('praypeace-archives-private.json', 0); const g = f.getBlob; f.getBlob = () => { drive.reads++; return g(); }; return f; };
-      return { drive, getFilesByName: () => iter(opts.privFile ? [priv()] : []),
+      return { drive, getFilesByName: n => iter(n === 'praypeace-archives-source.json' ? (opts.srcFile ? [fileObj(n, 0)] : []) : opts.privFile ? [priv()] : []),
         getFoldersByName: n => iter(drive.folders.filter(f => f.name === n)), createFolder: n => folderObj(n),
         getFileById: id => { if (opts.privFile && id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') { drive.byId = (drive.byId || 0) + 1; return priv(); } if (id === '1nqbqt2jh1oXZbgP8HXu2xl7q1Sftge0C') throw new Error('파일 없음'); return fileObj('file:' + id, 0); } };
     })(),
@@ -255,6 +255,11 @@ const ADMIN = 'admin-pass-123', FRIEND = 'friend-pass-456', KEY = 'k'.repeat(64)
   const live = fo.files.filter(f => !f.trashed);
   ok('종류마다 최근 8개만 남기고 오래된 것은 휴지통으로', live.length === 24 && env.DriveApp.drive.trashed.length === 6, live.length + ' / 휴지통 ' + env.DriveApp.drive.trashed.length);
   ok('지금 백업하기(메뉴)는 기다리지 않고 바로', env.weeklyBackup_(true).ok && fo.files.filter(f => !f.trashed).length === 24);
+}
+{
+  const env = makeEnv({ props: { ADMIN_PASSWORD: ADMIN }, privFile: { sessions: {} }, srcFile: true });
+  const r = env.weeklyBackup_(true), fo = env.DriveApp.drive.folders[0];
+  ok('비공개 원본 전체(source 묶음)도 백업', r.ok && r.made.includes('비공개 원본 전체') && fo.files.some(f => /^비공개 원본 전체 백업/.test(f.name)), r);
 }
 
 // ── 8. 빠르게: 큰 비공개 원본도 캐시에 나눠 담고, 방문객 답은 5분 담아 둠 ──
