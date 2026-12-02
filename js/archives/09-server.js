@@ -88,6 +88,11 @@ function rvDiff() {
   });
   return ch;
 }
+// 아직 서버에 못 올린 내 변경을 이 기기에 적어 둔다: 저장 중에 탭이 닫혀도 다음에 열면 되살림 (12-02)
+function rvPending() {
+  const d = rvDiff();
+  store.set('rv-pending', Object.keys(d).length ? d : null);
+}
 async function rvSend(keep) {
   clearTimeout(rvTimer);
   rvTimer = null;
@@ -100,18 +105,23 @@ async function rvSend(keep) {
   try {
     for (let i = 0; i < 3; i++) {
       const sent = JSON.parse(JSON.stringify(RV));
-      const j = keep
-        ? await (await fetch(LOG_URL, { method: 'POST', keepalive: true, body: JSON.stringify({ op: 'pa_set', token: tok(), rv: sent, base: RV_V }) })).json()
+      const body = JSON.stringify({ op: 'pa_set', token: tok(), rv: sent, base: RV_V });
+      const j = keep && body.length < 60000   // keepalive는 64KB까지만 보낼 수 있음. 넘으면 보통 전송(못 보내도 rv-pending에 남음)
+        ? await (await fetch(LOG_URL, { method: 'POST', keepalive: true, body })).json()
         : await api('pa_set', { rv: sent, base: RV_V });
       if (j.ok) {
         RV_V = j.v ?? RV_V;
         RV_BASE = sent;
+        rvPending();
         rvState('✔ 작업함 저장됨', 'ok');
         break;
       }
       if (j.error === 'stale' && j.rv) {
         // 다른 탭·기기가 먼저 저장함: 서버 것 위에 내 변경만 얹는다
         const mine = rvDiff();
+        // 같은 항목을 다른 탭·기기도 고쳤으면 이 탭 것이 남는다 → 알려 준다 (12-02)
+        const clash = Object.keys(mine).filter(k => JSON.stringify(j.rv[k]) !== JSON.stringify(RV_BASE[k]));
+        if (clash.length) toast(`다른 탭·기기에서도 고친 항목 ${clash.length}개는 이 탭 내용으로 저장했어요`);
         RV = { ...j.rv };
         Object.entries(mine).forEach(([k, v]) => {
           if (v === null) delete RV[k];
@@ -143,6 +153,7 @@ saveRV = () => {
     return;
   }
   rvState('작업함 저장 대기…', 'busy');
+  rvPending();
   clearTimeout(rvTimer);
   rvTimer = setTimeout(() => rvSend(), 600);
 };
@@ -364,6 +375,17 @@ async function syncServer() {
         RV = g.rv || {};
         RV_BASE = JSON.parse(JSON.stringify(RV));
         RV_V = g.v ?? null;
+        const pend = store.get('rv-pending', null);   // 지난번에 못 올린 변경이 있으면 얹어서 다시 저장
+        if (pend && typeof pend === 'object' && Object.keys(pend).length) {
+          Object.entries(pend).forEach(([k, v]) => {
+            if (v === null) delete RV[k];
+            else RV[k] = v;
+          });
+          setTimeout(() => {
+            toast(`저장하지 못했던 작업함 변경 ${Object.keys(pend).length}개를 되살려 저장해요`);
+            saveRV();
+          }, 0);
+        }
         TRPGSC = trpgscFromRV();
         mergeTrpg(g.trpg);
         overlayPriv(g.priv);
@@ -451,6 +473,7 @@ async function login(pw) {
 async function logout() {
   try {
     await api('logout');
+    store.set('rv-pending', null);
   } catch {}
   lsDel('tok');
   lsDel('ofav');

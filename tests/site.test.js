@@ -35,7 +35,7 @@ function webapp(route){
   if(q.op==='pa_view')return j({ok:true,sum:{'s-130':'승인된 요약 시험'},end:{'s-130':'친구 결말 시험'},pt:{},rev:{},mem:{'m-001':{sessionId:'s-130',kind:'dice',who:'',text:'공개 추억 시험'},'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험'},'trpg-x-0':{sessionId:'TRPG:x#2',title:'CoC 시험 방 · 세션 2',kind:'quote',who:'',text:'방에서 온 명대사 시험'}}});
   if(role!=='admin')return j({ok:false,error:'role'});
   if(q.op==='pa_get')return j({ok:true,trpg:TRPG_LIST,v:WA.v,rv:WA.rv,priv:{sessions:{'s-130':{summary:{text:'초안 요약 시험',status:'draft',by:'AI'},ending:{text:'비공개 결말 시험',status:'draft',vis:'비공개'},notes:'관리 메모 시험'}},playthroughs:{},memories:{'m-002':{sessionId:'s-130',kind:'laugh',who:'',text:'친구 추억 시험',friends:true},'m-003':{sessionId:'s-130',kind:'quote',who:'세켈 콜트레인',text:'대사 후보 시험',friends:false}}}});
-  if(q.op==='pa_set'){WA.sets++;if(q.base!=null&&q.base!==WA.v)return j({ok:false,error:'stale',rv:WA.rv,v:WA.v});WA.rv=q.rv;WA.v++;return j({ok:true,v:WA.v})}
+  if(q.op==='pa_set'){WA.sets++;if(q.base==null||q.base!==WA.v)return j({ok:false,error:'stale',rv:WA.rv,v:WA.v});WA.rv=q.rv;WA.v++;return j({ok:true,v:WA.v})}
   if(q.op==='trpg_key')return j(role==='admin'?{ok:true,key:'KEYNOW123'}:{ok:false,error:'role'});
   if(q.op==='pickset'){WA.picks=q.ids;return j({ok:true,picks:q.ids})}
   if(q.op==='coverset'){WA.cover[q.id]=q.src;return j({ok:true,cover:WA.cover})}
@@ -165,6 +165,9 @@ function webapp(route){
   await go('coc-044'); await p.click('[data-pick="coc-044"]'); await p.waitForTimeout(300); ok('관리자: 첫 화면 추천 저장',WA.picks.includes('coc-044'));
   await p.click('.cd img.portrait'); await p.waitForTimeout(150); await p.click('[data-lb="1"]'); await p.click('#lbCover'); await p.waitForTimeout(300); ok('관리자: 대표 그림 저장',!!WA.cover['coc-044']); await p.keyboard.press('Escape');
   await go(''); ok('추천이 처음 화면에',(await p.textContent('.picks')).includes('서고지기의 추천'));
+  ok('저장을 마치면 이 기기의 미전송 기록(rv-pending)이 비워짐',await p.evaluate(()=>localStorage.getItem('rv-pending')==='null'||!localStorage.getItem('rv-pending')));
+  await p.evaluate(()=>localStorage.setItem('rv-pending',JSON.stringify({'sc:sc-pending':{owned:true}}))); await p.reload(); await p.waitForSelector('main#view > *'); await p.waitForTimeout(1500);
+  ok('저장 중 탭이 닫혀 못 올린 변경은 다음에 열 때 되살려 저장',!!WA.rv['sc:sc-pending']&&!!WA.rv['mem:m-002'],JSON.stringify(Object.keys(WA.rv)));
   ok('관리자 즐겨찾기는 서버 것(ofav)',(await p.evaluate(()=>localStorage.getItem('ofav'))).includes('coc-017'));
   await p.evaluate(()=>{localStorage.removeItem('tok');sessionStorage.removeItem('tok')});
   // 휴대폰 폭
