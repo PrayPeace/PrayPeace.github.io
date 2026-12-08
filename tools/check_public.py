@@ -8,9 +8,10 @@
 3. 참조가 맞는가 (시나리오·회차·캠페인·캐릭터 id, 회차와 시나리오가 같은지, id 중복)
 4. 날짜가 실제로 있는 날인가
 6. --nicknames <세션목록.csv>나 환경 변수 NICKNAMES(GitHub 비밀값)가 있으면 KP·PL 칸의 친구 닉네임이 공개 파일에 낱말로 들어 있지 않은가
+   (--characters를 주면 캐릭터 데이터 글도 같이 봄. 대장이 괜찮다고 한 극중 이름은 tools/nick_ok.txt에 sha256으로만 적음)
 5. --private를 주면 원본의 비공개 글(관리 메모·파일 경로·승인 안 된 요약/결말)이 공개 파일 어디에도 없는가
 """
-import datetime, json, os, re, sys
+import datetime, hashlib, json, os, re, sys
 
 args = sys.argv[1:]
 opt = lambda k: args[args.index(k) + 1] if k in args else None
@@ -121,10 +122,18 @@ if os.environ.get('NICKNAMES'):
     nick |= {n.strip() for n in os.environ['NICKNAMES'].split(',') if len(n.strip()) >= 2}
 nick -= {'PP', '프레이피스', 'PrayPeace'}
 if nick:
+    okp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nick_ok.txt')
+    ok = {l.split()[0] for l in open(okp, encoding='utf-8') if l.strip() and not l.startswith('#')} if os.path.exists(okp) else set()
+    nick = {n for n in nick if hashlib.sha256(n.encode('utf-8')).hexdigest() not in ok}
+    split = lambda t: set(re.split(r'[\s_,"\'\[\]:{}\-.()·/]+', t))
     blob = ''.join(open(os.path.join(DATA, f), encoding='utf-8').read() for f in os.listdir(DATA) if f.endswith('.json'))
-    words = set(re.split(r'[\s_,"\[\]:{}\-.()·/]+', blob))
-    for n in sorted(nick & words):
+    for n in sorted(nick & split(blob)):
         bad('친구 닉네임으로 보이는 낱말이 공개 파일에 있음 (낱말은 여기 적지 않음)')
+    if opt('--characters'):
+        for c in json.load(open(opt('--characters'), encoding='utf-8')):
+            hit = nick & split(json.dumps(c, ensure_ascii=False))     # 데이터 파일과 같은 낱말 기준 ('[닉]과'도 잡힘, '미소를' 같은 흔한 말은 안 잡힘)
+            if hit:
+                bad(f'{c.get("id", "?")}: 친구 닉네임으로 보이는 낱말 {len(hit)}개가 캐릭터 데이터에 있음 (낱말은 여기 적지 않음)')
     notes.append('닉네임 검사함')
 
 print(f'세션 {len(S)} · 시나리오 {len(SC)} · 캠페인 {len(CP)} · 회차 {len(PT)} · ' + (' · '.join(notes) or '원본 대조 안 함'))
